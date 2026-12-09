@@ -28,7 +28,15 @@
       "dist/**",
       "dist-electron/**",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!node_modules/@fontsource/**/*.css",
+      "!node_modules/@fontsource/**/*.woff",
+      "!node_modules/@fontsource/**/files/*-{cyrillic,cyrillic-ext,greek,vietnamese,latin-ext}-*",
+      "!node_modules/@fontsource/**/files/*-{100,200,300,500,600}-*",
+      "!node_modules/@fontsource/**/files/*-italic*",
+      "!node_modules/**/*.map",
+      "!node_modules/**/{test,tests,spec,docs,example,examples}/**",
+      "!node_modules/exceljs/dist/es5/**"
     ],
     "win": {
       "target": [
