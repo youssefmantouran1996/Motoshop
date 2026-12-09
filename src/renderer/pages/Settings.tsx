@@ -6,7 +6,8 @@ import { call } from '../api';
 import { Field, Modal, useApp, useLoad, VAT_RATES } from '../ui';
 
 export function SettingsPage() {
-  const { t, settings, reloadSettings, fail, toast, confirm } = useApp();
+  const { t, settings, reloadSettings, fail, toast, confirm, update, setUpdate } = useApp();
+  const [version] = useLoad<string>(() => call('appVersion'), []);
   const [s, setS] = useState<Settings>(settings);
   useEffect(() => setS(settings), [settings]);
   const [backups, reloadBackups] = useLoad<any[]>(() => call('listBackups'), [settings.backupFolder]);
@@ -89,6 +90,27 @@ export function SettingsPage() {
             </div>
           </section>
         </div>
+
+        <section className="panel" style={{ gridColumn: '1 / -1' }}>
+          <h2>{t('updates')}</h2>
+          <div className="panel-b">
+            <div className="row">
+              <span>{t('appVersionLabel')} : <b>{version}</b></span>
+              <span className="muted">{update.status === 'checking' ? t('upd_checking')
+                : update.status === 'downloading' ? t('upd_downloading', { v: update.version, p: update.percent ?? 0 })
+                : update.status === 'ready' ? t('upd_ready', { v: update.version })
+                : update.status === 'latest' ? t('upd_latest')
+                : update.status === 'error' ? t('upd_error')
+                : update.status === 'disabled' ? t('upd_disabled') : ''}</span>
+              <span style={{ flex: 1 }} />
+              {update.status === 'ready'
+                ? <button className="btn primary" onClick={() => call('installUpdate')}>{t('upd_install')}</button>
+                : <button className="btn" disabled={update.status === 'checking' || update.status === 'downloading' || update.status === 'disabled'}
+                    onClick={async () => setUpdate(await call('checkUpdates'))}>{t('checkUpdates')}</button>}
+            </div>
+            <p className="small muted" style={{ marginBottom: 0 }}>{t('upd_auto')}</p>
+          </div>
+        </section>
 
         <section className="panel" style={{ gridColumn: '1 / -1' }}>
           <h2>{t('backups')}</h2>

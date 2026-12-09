@@ -32,16 +32,21 @@ npm run dev        # Vite + Electron with hot reload
 npm start          # production build, run locally
 ```
 
-## Build the Windows installer
+## Releasing an update (automatic updates)
+
+Installed apps check GitHub Releases at start and every 4 hours, download a new version in the background and
+install it when the app is closed (or right away with "Restart and install"). An Excel backup is made before installing.
+
+To publish a new version:
 
 ```bash
-npm run dist:win
+npm run release          # 1.2.0 → 1.3.0 (npm run release:patch for 1.2.0 → 1.2.1)
 ```
 
-Builds `release/win-unpacked` with electron-builder, then compiles the installer with NSIS
-(`installer/installer.nsi`) → `release/MotoShopManager-Setup-<version>.exe`.
-Needs `makensis` on the PATH (`brew install makensis` on macOS). On a Windows machine you can also use
-`npm run dist:win:eb` (electron-builder's own NSIS installer; on macOS/Linux that one requires Wine).
+This bumps the version, commits, tags `v1.3.0` and pushes. GitHub Actions (`.github/workflows/release.yml`) then builds the
+installer on Windows, runs the tests and publishes the release. The shop PC picks it up on its own.
+
+Build the installer locally on Windows: `npm run dist:win` → `release/Moto Shop Manager Setup <version>.exe`.
 
 ## Structure
 
@@ -55,7 +60,7 @@ src/core/       pure logic, shared by app + tests
   i18n.ts       all texts in 3 languages
 electron/       main process (file storage, backups, PDF, dialogs) + preload
 src/renderer/   React interface (pages/)
-installer/      NSIS installer script
+.github/        release workflow (Windows build + GitHub Release)
 tests/          vitest
 ```
 

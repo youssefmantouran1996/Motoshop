@@ -32,6 +32,11 @@ export function App() {
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: string }[]>([]);
   const [confirmBox, setConfirmBox] = useState<{ text: string; danger?: boolean; ok?: string; resolve: (v: boolean) => void } | null>(null);
   const toastId = useRef(0);
+  const [update, setUpdate] = useState<Ctx['update']>({ status: 'idle' });
+  useEffect(() => {
+    call('updateStatus').then(setUpdate).catch(() => {});
+    window.api.onUpdate?.(setUpdate);
+  }, []);
 
   const reloadSettings = useCallback(async () => setSettings(await call<Settings>('getSettings')), []);
   useEffect(() => { reloadSettings(); }, [reloadSettings]);
@@ -51,12 +56,12 @@ export function App() {
       setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), kind === 'err' ? 6000 : 3000);
     };
     return {
-      lang, t, settings, reloadSettings, params, toast,
+      lang, t, settings, reloadSettings, params, toast, update, setUpdate,
       go: (p, prm = {}) => { setPage(p); setParams(prm); },
       fail: (e) => toast(errorText(lang, e), 'err'),
       confirm: (text, opts = {}) => new Promise<boolean>((resolve) => setConfirmBox({ text, ...opts, resolve })),
     };
-  }, [settings, lang, params, reloadSettings]);
+  }, [settings, lang, params, reloadSettings, update]);
 
   if (!settings || !ctx) return null;
 
@@ -107,7 +112,15 @@ export function App() {
             ))}
           </div>
         </nav>
-        <main className="main">{pageEl}</main>
+        <main className="main">
+          {update.status === 'ready' && (
+            <div className="banner update">
+              <span>{t('upd_banner', { v: update.version })}</span>
+              <button className="btn primary small" onClick={() => call('installUpdate')}>{t('upd_install')}</button>
+            </div>
+          )}
+          {pageEl}
+        </main>
       </div>
       <div className="toasts">{toasts.map((x) => <div key={x.id} className={`toast ${x.kind === 'err' ? 'err' : ''}`}>{x.text}</div>)}</div>
       {confirmBox && (

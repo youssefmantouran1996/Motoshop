@@ -1,7 +1,7 @@
 import { t, type Lang } from '../core/i18n';
 
 declare global {
-  interface Window { api: { call: (method: string, ...args: unknown[]) => Promise<{ ok: boolean; result?: any; code?: string; params?: any }> } }
+  interface Window { api: { call: (method: string, ...args: unknown[]) => Promise<{ ok: boolean; result?: any; code?: string; params?: any }>; onUpdate?: (cb: (s: any) => void) => void } }
 }
 
 export class ApiError extends Error {

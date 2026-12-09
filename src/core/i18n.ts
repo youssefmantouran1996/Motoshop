@@ -327,6 +327,28 @@ const D = {
   err_lot_has_sales: ['Des motos de cet arrivage sont déjà vendues : suppression impossible', 'بعض دراجات هذا الوصول مباعة: لا يمكن الحذف', 'Some motorcycles from this arrival are sold: it cannot be deleted'],
   xl_lots: ['Arrivages', 'الوصولات', 'Arrivals'],
 
+  // ---- updates
+  updates: ['Mises à jour', 'التحديثات', 'Updates'],
+  appVersionLabel: ['Version installée', 'الإصدار المثبت', 'Installed version'],
+  checkUpdates: ['Rechercher une mise à jour', 'البحث عن تحديث', 'Check for updates'],
+  upd_checking: ['Recherche en cours…', 'جارٍ البحث…', 'Checking…'],
+  upd_downloading: ['Téléchargement de la version {v} : {p} %', 'تنزيل الإصدار {v}: {p} %', 'Downloading version {v}: {p}%'],
+  upd_ready: ['La version {v} est prête.', 'الإصدار {v} جاهز.', 'Version {v} is ready.'],
+  upd_latest: ["L'application est à jour.", 'التطبيق محدث.', 'The app is up to date.'],
+  upd_error: ['Impossible de vérifier (pas de connexion internet ?)', 'تعذر التحقق (لا يوجد اتصال بالإنترنت؟)', 'Could not check (no internet connection?)'],
+  upd_disabled: ['Mises à jour automatiques désactivées dans cette version de développement', 'التحديث التلقائي معطل في نسخة التطوير', 'Automatic updates are off in this development build'],
+  upd_install: ['Redémarrer et installer', 'إعادة التشغيل والتثبيت', 'Restart and install'],
+  upd_banner: [
+    'Nouvelle version {v} téléchargée. Elle sera installée à la fermeture de l’application, ou maintenant :',
+    'تم تنزيل الإصدار الجديد {v}. سيتم تثبيته عند إغلاق التطبيق، أو الآن:',
+    'New version {v} downloaded. It installs when you close the app, or now:',
+  ],
+  upd_auto: [
+    "L'application vérifie les mises à jour au démarrage puis toutes les 4 heures, et les installe à la fermeture. Une sauvegarde Excel est faite avant.",
+    'يتحقق التطبيق من التحديثات عند التشغيل ثم كل 4 ساعات، ويثبتها عند الإغلاق. يتم إنشاء نسخة احتياطية Excel قبل ذلك.',
+    'The app checks for updates at start and every 4 hours, and installs them when closed. An Excel backup is made first.',
+  ],
+
   // ---- errors
   err_required: ['Champ obligatoire : {field}', 'حقل إلزامي: {field}', 'Required field: {field}'],
   err_invalid_amount: ['Montant invalide', 'مبلغ غير صالح', 'Invalid amount'],

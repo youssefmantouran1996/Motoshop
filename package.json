@@ -14,8 +14,9 @@
     "start": "npm run build && electron .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dist:win": "npm run build && electron-builder --win dir --x64 && makensis -DVERSION=$npm_package_version installer/installer.nsi",
-    "dist:win:eb": "npm run build && electron-builder --win nsis --x64"
+    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "release": "npm version minor -m \"Release v%s\" && git push --follow-tags",
+    "release:patch": "npm version patch -m \"Release v%s\" && git push --follow-tags"
   },
   "build": {
     "appId": "com.youssef.motoshop",
@@ -41,7 +42,7 @@
     "win": {
       "target": [
         {
-          "target": "dir",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -59,12 +60,23 @@
       "shortcutName": "Moto Shop Manager",
       "artifactName": "MotoShopManager-Setup-${version}.exe",
       "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
-    }
+      "uninstallerIcon": "build/icon.ico",
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "youssefmantouran1996",
+        "repo": "Motoshop",
+        "releaseType": "release"
+      }
+    ]
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "sql.js": "^1.17.0"
   },
@@ -80,7 +92,6 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-chartjs-2": "^6.0.0",
     "react-dom": "^19.3.1",
@@ -88,5 +99,9 @@
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/youssefmantouran1996/Motoshop.git"
   }
 }

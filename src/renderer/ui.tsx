@@ -17,6 +17,8 @@ export interface Ctx {
   toast: (text: string, kind?: 'ok' | 'err') => void;
   fail: (e: unknown) => void;
   confirm: (text: string, opts?: { danger?: boolean; ok?: string }) => Promise<boolean>;
+  update: { status: string; version?: string; percent?: number; error?: string };
+  setUpdate: (u: Ctx['update']) => void;
 }
 export const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);

@@ -201,3 +201,6 @@ table.t tfoot td { font-weight: 600; border-top: 1px solid var(--line); border-b
 .lot-h { display: flex; gap: 10px; align-items: center; padding: 10px 14px; flex-wrap: wrap; border-bottom: 1px solid var(--line-2); }
 .lot-h b { flex: 1; }
 .unit-vin { height: 28px; max-width: 220px; font-size: 13px; }
+
+.banner.update { display: flex; align-items: center; gap: 12px; background: var(--majorelle-soft); color: var(--night); }
+.banner.update span { flex: 1; }

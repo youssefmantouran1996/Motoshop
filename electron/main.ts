@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import initSqlJs from 'sql.js';
+import { autoUpdater } from 'electron-updater';
 import { Store, AppError } from '../src/core/store';
 import { exportWorkbook, readBackup, type BackupContent } from '../src/core/excel';
 import { renderInvoiceHtml, renderInvoiceFooter } from '../src/core/invoice';
@@ -146,10 +147,42 @@ async function printInvoice(id: number, lang: Lang, openAfter = true): Promise<s
   }
 }
 
+// ---------------- automatic updates (GitHub Releases) ----------------
+type UpdateState = { status: 'idle' | 'checking' | 'downloading' | 'ready' | 'latest' | 'error' | 'disabled'; version?: string; percent?: number; error?: string };
+let updateState: UpdateState = { status: 'idle' };
+function setUpdate(s: UpdateState) { updateState = s; win?.webContents.send('update', s); }
+
+function setupUpdater() {
+  if (!app.isPackaged || process.env.MOTOSHOP_NO_UPDATE) { updateState = { status: 'disabled' }; return; }
+  autoUpdater.autoDownload = true;          // download quietly in the background
+  autoUpdater.autoInstallOnAppQuit = true;  // if the user just closes the app, the update installs then
+  autoUpdater.on('checking-for-update', () => setUpdate({ status: 'checking' }));
+  autoUpdater.on('update-available', (i) => setUpdate({ status: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => setUpdate({ ...updateState, status: 'downloading', percent: Math.round(p.percent) }));
+  autoUpdater.on('update-not-available', () => setUpdate({ status: 'latest' }));
+  autoUpdater.on('update-downloaded', (i) => setUpdate({ status: 'ready', version: i.version }));
+  autoUpdater.on('error', (e) => setUpdate({ status: 'error', error: e?.message || String(e) })); // offline etc.: silent, shown in Settings
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 5000);
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+async function installUpdate() {
+  if (updateState.status !== 'ready') return false;
+  if (store && !store.isEmpty()) { try { await doBackup(); } catch (e) { console.error('backup before update', e); } }
+  quitting = true; // backup already done
+  setImmediate(() => autoUpdater.quitAndInstall(false, true));
+  return true;
+}
+
 // ---------------- IPC ----------------
 type Handler = (...args: any[]) => any;
 const handlers: Record<string, Handler> = {
   getSettings: () => store.getSettings(),
+  appVersion: () => app.getVersion(),
+  updateStatus: () => updateState,
+  checkUpdates: async () => { if (updateState.status === 'disabled') return updateState; await autoUpdater.checkForUpdates().catch(() => {}); return updateState; },
+  installUpdate: () => installUpdate(),
   saveSettings: (p) => store.saveSettings(p),
   isEmpty: () => store.isEmpty(),
   listMotorcycles: (f) => store.listMotorcycles(f),
@@ -250,6 +283,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.whenReady().then(async () => {
   await openStore();
   createWindow();
+  setupUpdater();
   // hourly backup while open, only if data changed
   setInterval(() => { if (dirtySinceBackup) doBackup().catch((e) => console.error('backup', e)); }, 60 * 60 * 1000);
 });
