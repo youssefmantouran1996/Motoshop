@@ -224,6 +224,13 @@ const D = {
   ch_transport: ['Transport', 'النقل', 'Transport'],
   ch_taxes: ['Impôts & taxes', 'الضرائب والرسوم', 'Taxes & duties'],
   ch_other: ['Autre', 'أخرى', 'Other'],
+  saleHt: ['Prix de vente HT', 'ثمن البيع دون ضريبة', 'Sale price excl. VAT'],
+  purchaseCostHt: ["Prix d'achat HT", 'ثمن الشراء دون ضريبة', 'Purchase price excl. VAT'],
+  priceHelp: [
+    "Prix d'achat HT = achat + frais (transport…), sans TVA. Bénéfice HT = prix de vente HT − prix d'achat HT.",
+    'ثمن الشراء دون ضريبة = الشراء + المصاريف (النقل…)، بدون ضريبة. الربح = ثمن البيع دون ضريبة − ثمن الشراء دون ضريبة.',
+    'Purchase price excl. VAT = purchase + costs (transport…), without VAT. Profit = sale price excl. VAT − purchase price excl. VAT.',
+  ],
   totalPeriod: ['Total de la période', 'مجموع الفترة', 'Total for the period'],
 
   // ---- settings

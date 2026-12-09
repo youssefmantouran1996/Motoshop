@@ -95,7 +95,7 @@ export function NewSale() {
             <table className="t lines">
               <thead><tr>
                 <th>{t('item')}</th><th style={{ width: 70 }}>{t('quantity')}</th><th style={{ width: 128 }}>{t('unitPriceTtc')}</th><th style={{ width: 108 }}>{t('discountTtc')}</th>
-                {settings.vatEnabled && <th style={{ width: 96 }}>{t('vatRate')}</th>}<th className="num" style={{ width: 136 }}>{t('lineTotal')}</th><th style={{ width: 36 }}></th>
+                {settings.vatEnabled && <th style={{ width: 96 }}>{t('vatRate')}</th>}<th className="num" style={{ width: 200 }}>{t('lineTotal')}</th><th style={{ width: 36 }}></th>
               </tr></thead>
               <tbody>
                 {lines.map((l, i) => {
@@ -136,7 +136,9 @@ export function NewSale() {
                       <td><MoneyInput value={l.unit_ttc} onChange={(v) => upd(l.key, { unit_ttc: v })} /></td>
                       <td><MoneyInput value={l.discount_ttc} onChange={(v) => upd(l.key, { discount_ttc: v })} placeholder="—" /></td>
                       {settings.vatEnabled && <td><RateSelect value={l.vat_rate} onChange={(v) => upd(l.key, { vat_rate: v })} /></td>}
-                      <td className="num">{p ? <><Money c={p.total_ttc} /><div className="small muted">{t('profitHt')} <Money c={p.profit_ht} signed /></div></> : '—'}</td>
+                      <td className="num">{p ? <><Money c={p.total_ttc} />
+                        <div className="small muted">{t('purchaseCostHt')} <Money c={p.cost_ht} /></div>
+                        <div className="small muted">{t('profitHt')} <Money c={p.profit_ht} signed /></div></> : '—'}</td>
                       <td><button className="btn small ghost danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={t('delete')}>✕</button></td>
                     </tr>
                   );
@@ -173,6 +175,7 @@ export function NewSale() {
               {settings.vatEnabled && <><span>{t('doc_totalHt')}</span><span><Money c={preview?.total_ht ?? 0} /></span>
                 <span>{t('vat')}</span><span><Money c={preview?.total_vat ?? 0} /></span></>}
               <span className="grand">{t('totalTtc')}</span><span className="grand"><Money c={preview?.total_ttc ?? 0} /></span>
+              <span className="muted">{t('purchaseCostHt')}</span><span><Money c={preview ? preview.lines.reduce((a: number, l: any) => a + l.cost_ht, 0) : 0} /></span>
               <span className="muted">{t('profitPreview')}</span><span><Money c={preview?.profit_ht ?? 0} signed /></span>
             </div>
             <div className="panel-b">

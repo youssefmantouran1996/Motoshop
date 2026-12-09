@@ -6,7 +6,7 @@ import { Empty, Field, Modal, Money, PeriodFilter, useApp, useLoad, usePeriod } 
 import { PrintInvoice } from './NewSale';
 
 export function Sales() {
-  const { t, lang, go } = useApp();
+  const { t, lang, go, settings } = useApp();
   const p = usePeriod('month');
   const [status, setStatus] = useState('');
   const [rows, reload] = useLoad<any[]>(() => call('listSales', p.range, status || undefined), [JSON.stringify(p.range), status]);
@@ -27,8 +27,8 @@ export function Sales() {
         {rows && rows.length === 0 ? <Empty>{t('none')}</Empty> : (
           <table className="t">
             <thead><tr>
-              <th>{t('datetime')}</th><th>{t('invoice')}</th><th>{t('customer')}</th><th>{t('saleItems')}</th><th>{t('paymentMethod')}</th>
-              <th className="num">{t('totalTtc')}</th><th className="num">{t('profitHt')}</th><th>{t('status')}</th>
+              <th>{t('datetime')}</th><th>{t('invoice')}</th><th>{t('customer')}</th><th>{t('saleItems')}</th>
+              <th className="num">{t('totalTtc')}</th><th className="num">{t('saleHt')}</th><th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th><th>{t('status')}</th>
             </tr></thead>
             <tbody>
               {rows?.map((s) => (
@@ -36,9 +36,10 @@ export function Sales() {
                   <td className="nw">{formatDateTime(s.datetime)}</td>
                   <td className="nw">{s.invoice_number}</td>
                   <td>{s.customer_name}</td>
-                  <td className="small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.summary}</td>
-                  <td>{tCat(lang, 'pm', s.payment_method)}</td>
+                  <td className="small" style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.summary}>{s.summary}</td>
                   <td className="num"><Money c={s.total_ttc} /></td>
+                  <td className="num"><Money c={s.total_ht} /></td>
+                  <td className="num"><Money c={s.cost_ht} /></td>
                   <td className="num">{s.status === 'validated' ? <Money c={s.profit_ht} signed /> : '—'}</td>
                   <td><span className={`pill ${s.status}`}>{t(`st_${s.status}`)}</span>{s.credit_number && <span className="small muted"> {s.credit_number}</span>}</td>
                 </tr>
@@ -46,14 +47,17 @@ export function Sales() {
             </tbody>
             {valid.length > 0 && (
               <tfoot><tr>
-                <td colSpan={5}>{t('total')} ({valid.length})</td>
+                <td colSpan={4}>{t('total')} ({valid.length})</td>
                 <td className="num"><Money c={valid.reduce((a, s) => a + s.total_ttc, 0)} /></td>
+                <td className="num"><Money c={valid.reduce((a, s) => a + s.total_ht, 0)} /></td>
+                <td className="num"><Money c={valid.reduce((a, s) => a + s.cost_ht, 0)} /></td>
                 <td className="num"><Money c={valid.reduce((a, s) => a + s.profit_ht, 0)} signed /></td><td></td>
               </tr></tfoot>
             )}
           </table>
         )}
       </div>
+      {settings.vatEnabled && <p className="small muted" style={{ margin: '10px 4px 0' }}>{t('priceHelp')}</p>}
       {open !== null && <SaleDetail id={open} onClose={() => { setOpen(null); reload(); }} />}
     </>
   );
@@ -64,6 +68,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const [s, reload] = useLoad<any>(() => call('getSale', id), [id]);
   const [cancelling, setCancelling] = useState<string | null>(null);
   if (!s) return null;
+  const hasDiscount = s.lines.some((l: any) => l.discount_ttc);
   const doCancel = async () => {
     if (!(await confirm(t('cancelConfirm'), { danger: true, ok: t('cancelSale') }))) return;
     try { const r = await call('cancelSale', id, cancelling); toast(`${t('creditNote')} ${r.number}`); setCancelling(null); reload(); } catch (e) { fail(e); }
@@ -78,17 +83,20 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
         {s.customer?.ice && <div><div className="muted small">{t('ice')}</div>{s.customer.ice}</div>}
       </div>
       <table className="t">
-        <thead><tr><th>{t('item')}</th><th className="num">{t('quantity')}</th><th className="num">{t('unitPriceTtc')}</th><th className="num">{t('discountTtc')}</th>
-          {settings.vatEnabled && <th className="num">{t('vat')}</th>}<th className="num">{t('lineTotal')}</th><th className="num">{t('costPrice')}</th><th className="num">{t('profitHt')}</th></tr></thead>
+        <thead><tr><th>{t('item')}</th><th className="num">{t('quantity')}</th><th className="num">{t('unitPriceTtc')}</th>
+          {hasDiscount && <th className="num">{t('discountTtc')}</th>}<th className="num">{t('lineTotal')}</th>
+          <th className="num">{t('saleHt')}</th><th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th></tr></thead>
         <tbody>{s.lines.map((l: any) => (
           <tr key={l.id}>
-            <td>{l.description}{l.tax_scheme === 'margin' && settings.vatEnabled && <span className="pill" style={{ marginInlineStart: 6 }}>{t('scheme_margin_short')}</span>}</td>
-            <td className="num">{l.qty}</td><td className="num"><Money c={l.unit_ttc} /></td><td className="num">{l.discount_ttc ? <Money c={l.discount_ttc} /> : '—'}</td>
-            {settings.vatEnabled && <td className="num"><Money c={l.total_vat} /></td>}
-            <td className="num"><Money c={l.total_ttc} /></td><td className="num"><Money c={l.cost_ht} /></td><td className="num"><Money c={l.profit_ht} signed /></td>
+            <td>{l.description}</td>
+            <td className="num">{l.qty}</td><td className="num"><Money c={l.unit_ttc} /></td>
+            {hasDiscount && <td className="num">{l.discount_ttc ? <Money c={l.discount_ttc} /> : '—'}</td>}
+            <td className="num"><Money c={l.total_ttc} /></td><td className="num"><Money c={l.total_ht} /></td><td className="num"><Money c={l.cost_ht} /></td>
+            <td className="num"><Money c={l.profit_ht} signed /></td>
           </tr>
         ))}</tbody>
-        <tfoot><tr><td colSpan={settings.vatEnabled ? 5 : 4}>{t('total')}</td><td className="num"><Money c={s.total_ttc} /></td><td></td><td className="num"><Money c={s.profit_ht} signed /></td></tr></tfoot>
+        <tfoot><tr><td colSpan={hasDiscount ? 4 : 3}>{t('total')}</td><td className="num"><Money c={s.total_ttc} /></td><td className="num"><Money c={s.total_ht} /></td>
+          <td className="num"><Money c={s.cost_ht} /></td><td className="num"><Money c={s.profit_ht} signed /></td></tr></tfoot>
       </table>
       {s.status === 'cancelled' && <div className="banner loss" style={{ marginTop: 12 }}>{t('st_cancelled')} — {formatDateTime(s.cancelled_at)} — {s.cancel_reason} ({t('creditNote')} {s.credit_number})</div>}
       <div style={{ marginTop: 16, display: 'grid', gap: 10 }}>

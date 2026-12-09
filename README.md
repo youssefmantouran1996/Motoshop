@@ -8,7 +8,7 @@ Design: `docs/superpowers/specs/2026-12-09-moto-shop-design.md`.
 
 ## Install (shop PC)
 
-Run `MotoShopManager-Setup-1.1.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
+Run `MotoShopManager-Setup-1.2.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
 The installer isn't code-signed yet, so Windows SmartScreen shows "Windows protected your PC" →
 **More info → Run anyway**.
 
@@ -58,6 +58,10 @@ src/renderer/   React interface (pages/)
 installer/      NSIS installer script
 tests/          vitest
 ```
+
+## Changes in 1.2.0
+
+- Sales list, sale details and new-sale screen show sale price HT, purchase price HT (purchase + costs) and profit HT.
 
 ## Changes in 1.1.0
 

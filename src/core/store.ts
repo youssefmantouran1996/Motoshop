@@ -678,6 +678,7 @@ export class Store {
     if (status) { where.push('s.status = ?'); p.push(status); }
     return this.all(`SELECT s.*, c.name AS customer_name, i.number AS invoice_number, cn.number AS credit_number,
       (SELECT SUM(profit_ht) FROM sale_lines WHERE sale_id=s.id) AS profit_ht,
+      (SELECT SUM(cost_ht) FROM sale_lines WHERE sale_id=s.id) AS cost_ht,
       (SELECT group_concat(description, ' + ') FROM sale_lines WHERE sale_id=s.id) AS summary
       FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN invoices i ON i.id=s.invoice_id LEFT JOIN invoices cn ON cn.id=s.credit_note_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.datetime DESC, s.id DESC`, p);
