@@ -1,0 +1,613 @@
+// Data layer: SQLite (sql.js) schema + all business operations (design §6.2–6.3).
+import type { Database, SqlJsStatic } from 'sql.js';
+import {
+  bikeCostHt, effRate, htFromTtc, motorcycleLine, partLine, periodRange, toLocalDate, toLocalIso, weightedAverage,
+  type PeriodKey, type TaxScheme,
+} from './calc';
+
+export const SCHEMA_VERSION = 1;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS motorcycles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL, year INTEGER, colour TEXT,
+  cc INTEGER, vin TEXT, plate TEXT, km INTEGER, condition TEXT NOT NULL DEFAULT 'new', tax_scheme TEXT NOT NULL DEFAULT 'normal',
+  supplier TEXT, purchase_date TEXT, purchase_ttc INTEGER NOT NULL, purchase_vat_rate REAL NOT NULL DEFAULT 20,
+  status TEXT NOT NULL DEFAULT 'in_stock', notes TEXT, created_at TEXT, updated_at TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_moto_vin ON motorcycles(vin) WHERE vin IS NOT NULL AND vin <> '';
+CREATE TABLE IF NOT EXISTS bike_costs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, motorcycle_id INTEGER NOT NULL, date TEXT, category TEXT, label TEXT,
+  amount_ttc INTEGER NOT NULL, vat_rate REAL NOT NULL DEFAULT 20);
+CREATE TABLE IF NOT EXISTS parts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, reference TEXT, name TEXT NOT NULL, category TEXT, quantity INTEGER NOT NULL DEFAULT 0,
+  avg_cost_ht INTEGER NOT NULL DEFAULT 0, sale_ttc INTEGER NOT NULL DEFAULT 0, vat_rate REAL NOT NULL DEFAULT 20,
+  min_qty INTEGER NOT NULL DEFAULT 0, created_at TEXT);
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, part_id INTEGER NOT NULL, datetime TEXT, type TEXT, qty INTEGER, unit_cost_ht INTEGER,
+  ref TEXT, reason TEXT);
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, cin TEXT, ice TEXT);
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, datetime TEXT NOT NULL, customer_id INTEGER, payment_method TEXT, status TEXT NOT NULL DEFAULT 'validated',
+  invoice_id INTEGER, credit_note_id INTEGER, total_ht INTEGER, total_vat INTEGER, total_ttc INTEGER, notes TEXT,
+  cancelled_at TEXT, cancel_reason TEXT);
+CREATE TABLE IF NOT EXISTS sale_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id INTEGER NOT NULL, type TEXT NOT NULL, item_id INTEGER, description TEXT, qty INTEGER NOT NULL,
+  unit_ttc INTEGER NOT NULL, discount_ttc INTEGER NOT NULL DEFAULT 0, vat_rate REAL, tax_scheme TEXT, total_ttc INTEGER, total_ht INTEGER,
+  total_vat INTEGER, cost_ht INTEGER, profit_ht INTEGER);
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, year INTEGER NOT NULL, seq INTEGER NOT NULL,
+  sale_id INTEGER NOT NULL, issue_datetime TEXT NOT NULL, data_json TEXT NOT NULL, pdf_path TEXT);
+CREATE TABLE IF NOT EXISTS charges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, category TEXT, label TEXT, amount_ttc INTEGER NOT NULL,
+  vat_rate REAL NOT NULL DEFAULT 20, amount_ht INTEGER NOT NULL, notes TEXT);
+CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, datetime TEXT, action TEXT, details TEXT);
+`;
+
+/** Tables in dependency order — used by Excel export/restore. */
+export const TABLES = ['motorcycles', 'bike_costs', 'parts', 'stock_movements', 'customers', 'sales', 'sale_lines', 'invoices', 'charges', 'audit_log'] as const;
+export type TableName = (typeof TABLES)[number];
+
+export interface Settings {
+  language: 'fr' | 'ar' | 'en' | '';
+  invoiceLanguage: 'fr' | 'ar' | 'en';
+  vatEnabled: boolean;
+  defaultVatRate: number;
+  shop: {
+    name: string; address: string; city: string; phone: string; email: string;
+    ice: string; if_: string; rc: string; tp: string; cnss: string; logo: string;
+  };
+  invoiceFooter: string;
+  paymentTerms: string;
+  marginMention: { fr: string; ar: string; en: string };
+  chargeCategories: string[];
+  bikeCostCategories: string[];
+  partCategories: string[];
+  backupFolder: string;
+  backupsToKeep: number;
+  lastBackup: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  language: '',
+  invoiceLanguage: 'fr',
+  vatEnabled: true,
+  defaultVatRate: 20,
+  shop: { name: '', address: '', city: '', phone: '', email: '', ice: '', if_: '', rc: '', tp: '', cnss: '', logo: '' },
+  invoiceFooter: '',
+  paymentTerms: '',
+  marginMention: {
+    fr: 'TVA sur la marge – biens d’occasion (art. 125 bis du CGI)',
+    ar: 'الضريبة على القيمة المضافة على الهامش – سلع مستعملة (المادة 125 مكرر من المدونة العامة للضرائب)',
+    en: 'VAT on the margin – second-hand goods (art. 125 bis CGI)',
+  },
+  chargeCategories: ['rent', 'electricity', 'water', 'salaries', 'insurance', 'repairs', 'marketing', 'transport', 'taxes', 'other'],
+  bikeCostCategories: ['transport', 'repair', 'parts_fitted', 'registration', 'other'],
+  partCategories: ['helmets', 'clothing', 'oil', 'tyres', 'spare_parts', 'accessories', 'other'],
+  backupFolder: '',
+  backupsToKeep: 30,
+  lastBackup: '',
+};
+
+export class AppError extends Error {
+  constructor(public code: string, public params: Record<string, unknown> = {}) { super(code); }
+}
+
+export interface MotorcycleIn {
+  brand: string; model: string; year?: number | null; colour?: string; cc?: number | null; vin?: string; plate?: string;
+  km?: number | null; condition: 'new' | 'used'; tax_scheme: TaxScheme; supplier?: string; purchase_date?: string;
+  purchase_ttc: number; purchase_vat_rate: number; status?: 'in_stock' | 'reserved'; notes?: string;
+}
+
+export interface SaleLineIn {
+  type: 'motorcycle' | 'part';
+  item_id: number;
+  qty: number;
+  unit_ttc: number;
+  discount_ttc?: number;
+  vat_rate?: number;
+}
+
+export interface SaleIn {
+  customer: { id?: number; name: string; phone?: string; address?: string; cin?: string; ice?: string };
+  lines: SaleLineIn[];
+  payment_method: string;
+  notes?: string;
+  datetime?: string;
+  allowNegativeStock?: boolean;
+}
+
+type Row = Record<string, any>;
+
+export class Store {
+  db: Database;
+  private inTx = 0;
+  onChange: () => void = () => {};
+  now: () => Date = () => new Date();
+
+  constructor(SQL: SqlJsStatic, data?: Uint8Array | null) {
+    this.db = data ? new SQL.Database(data) : new SQL.Database();
+    this.db.exec('PRAGMA foreign_keys = OFF;');
+    this.db.exec(SCHEMA);
+    if (!this.getRaw('schema_version')) this.setRaw('schema_version', SCHEMA_VERSION);
+  }
+
+  // ---------------- low level ----------------
+  all(sql: string, params: any[] = []): Row[] {
+    const st = this.db.prepare(sql);
+    try {
+      st.bind(params);
+      const out: Row[] = [];
+      while (st.step()) out.push(st.getAsObject());
+      return out;
+    } finally { st.free(); }
+  }
+  one(sql: string, params: any[] = []): Row | undefined { return this.all(sql, params)[0]; }
+  run(sql: string, params: any[] = []): number {
+    this.db.run(sql, params);
+    return (this.one('SELECT last_insert_rowid() AS id')!.id as number);
+  }
+  tx<T>(fn: () => T): T {
+    if (this.inTx) return fn();
+    this.db.exec('BEGIN');
+    this.inTx++;
+    try {
+      const r = fn();
+      this.db.exec('COMMIT');
+      this.inTx--;
+      this.onChange();
+      return r;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      this.inTx--;
+      throw e;
+    }
+  }
+  export(): Uint8Array { return this.db.export(); }
+  private nowIso() { return toLocalIso(this.now()); }
+  audit(action: string, details: unknown) {
+    this.run('INSERT INTO audit_log (datetime, action, details) VALUES (?,?,?)', [this.nowIso(), action, JSON.stringify(details)]);
+  }
+
+  // ---------------- settings ----------------
+  private getRaw(key: string): any {
+    const r = this.one('SELECT value FROM settings WHERE key=?', [key]);
+    return r ? JSON.parse(r.value as string) : undefined;
+  }
+  private setRaw(key: string, value: any) {
+    this.db.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, JSON.stringify(value)]);
+  }
+  getSettings(): Settings {
+    const s = this.getRaw('app') || {};
+    return {
+      ...DEFAULT_SETTINGS, ...s,
+      shop: { ...DEFAULT_SETTINGS.shop, ...(s.shop || {}) },
+      marginMention: { ...DEFAULT_SETTINGS.marginMention, ...(s.marginMention || {}) },
+    };
+  }
+  saveSettings(patch: Partial<Settings>, auditIt = true): Settings {
+    return this.tx(() => {
+      const next = { ...this.getSettings(), ...patch };
+      this.setRaw('app', next);
+      if (auditIt && !('lastBackup' in patch && Object.keys(patch).length === 1)) this.audit('settings_changed', Object.keys(patch));
+      return next;
+    });
+  }
+  get vat(): boolean { return this.getSettings().vatEnabled; }
+
+  /** True when there are no business records (allowed target for a restore). */
+  isEmpty(): boolean {
+    return ['motorcycles', 'parts', 'sales', 'charges', 'invoices'].every((t) => (this.one(`SELECT COUNT(*) AS n FROM ${t}`)!.n as number) === 0);
+  }
+
+  // ---------------- motorcycles ----------------
+  listMotorcycles(filter: { status?: string; q?: string } = {}): Row[] {
+    const where: string[] = [];
+    const p: any[] = [];
+    if (filter.status) { where.push('status = ?'); p.push(filter.status); }
+    if (filter.q) {
+      where.push("(brand || ' ' || model || ' ' || IFNULL(vin,'') || ' ' || IFNULL(plate,'') || ' ' || IFNULL(colour,'')) LIKE ?");
+      p.push(`%${filter.q}%`);
+    }
+    const rows = this.all(`SELECT * FROM motorcycles ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`, p);
+    return rows.map((r) => this.withBikeCost(r));
+  }
+  private withBikeCost(r: Row): Row {
+    const costs = this.all('SELECT amount_ttc, vat_rate FROM bike_costs WHERE motorcycle_id=?', [r.id]) as any[];
+    const c = bikeCostHt({ purchase_ttc: r.purchase_ttc, purchase_vat_rate: r.purchase_vat_rate, tax_scheme: r.tax_scheme, costs }, this.vat);
+    return { ...r, purchase_ht: c.purchaseHt, costs_ht: c.costsHt, cost_price_ht: c.totalHt, costs_ttc: costs.reduce((s, x) => s + x.amount_ttc, 0) };
+  }
+  getMotorcycle(id: number): Row {
+    const r = this.one('SELECT * FROM motorcycles WHERE id=?', [id]);
+    if (!r) throw new AppError('not_found');
+    const out = this.withBikeCost(r);
+    out.costs = this.all('SELECT * FROM bike_costs WHERE motorcycle_id=? ORDER BY date, id', [id]);
+    out.sale = this.one(
+      `SELECT s.id, s.datetime, l.total_ttc, l.profit_ht FROM sale_lines l JOIN sales s ON s.id=l.sale_id
+       WHERE l.type='motorcycle' AND l.item_id=? AND s.status='validated'`, [id]) || null;
+    return out;
+  }
+  private validateMoto(m: MotorcycleIn) {
+    if (!m.model?.trim()) throw new AppError('required', { field: 'model' });
+    if (!Number.isFinite(m.purchase_ttc) || m.purchase_ttc < 0) throw new AppError('invalid_amount', { field: 'purchase_ttc' });
+    if (m.vin?.trim()) {
+      const dup = this.one('SELECT id FROM motorcycles WHERE vin=?', [m.vin.trim()]);
+      if (dup && dup.id !== (m as any).id) throw new AppError('duplicate_vin');
+    }
+  }
+  saveMotorcycle(m: MotorcycleIn & { id?: number }): number {
+    this.validateMoto(m);
+    return this.tx(() => {
+      const now = this.nowIso();
+      const vals = [m.brand?.trim() || '', m.model.trim(), m.year || null, m.colour || '', m.cc || null, m.vin?.trim() || null, m.plate || '',
+        m.km ?? null, m.condition, m.tax_scheme, m.supplier || '', m.purchase_date || toLocalDate(this.now()), m.purchase_ttc,
+        m.purchase_vat_rate, m.notes || ''];
+      if (m.id) {
+        const cur = this.one('SELECT status FROM motorcycles WHERE id=?', [m.id]);
+        if (!cur) throw new AppError('not_found');
+        const status = cur.status === 'sold' ? 'sold' : (m.status || cur.status);
+        this.db.run(`UPDATE motorcycles SET brand=?, model=?, year=?, colour=?, cc=?, vin=?, plate=?, km=?, condition=?, tax_scheme=?,
+          supplier=?, purchase_date=?, purchase_ttc=?, purchase_vat_rate=?, notes=?, status=?, updated_at=? WHERE id=?`, [...vals, status, now, m.id]);
+        return m.id;
+      }
+      return this.run(`INSERT INTO motorcycles (brand, model, year, colour, cc, vin, plate, km, condition, tax_scheme, supplier, purchase_date,
+        purchase_ttc, purchase_vat_rate, notes, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [...vals, m.status || 'in_stock', now, now]);
+    });
+  }
+  deleteMotorcycle(id: number) {
+    const used = this.one("SELECT COUNT(*) AS n FROM sale_lines WHERE type='motorcycle' AND item_id=?", [id])!.n as number;
+    if (used) throw new AppError('bike_has_sale');
+    this.tx(() => {
+      this.db.run('DELETE FROM bike_costs WHERE motorcycle_id=?', [id]);
+      this.db.run('DELETE FROM motorcycles WHERE id=?', [id]);
+    });
+  }
+  saveBikeCost(c: { id?: number; motorcycle_id: number; date: string; category: string; label: string; amount_ttc: number; vat_rate: number }): number {
+    if (!Number.isFinite(c.amount_ttc) || c.amount_ttc < 0) throw new AppError('invalid_amount');
+    return this.tx(() => {
+      if (c.id) {
+        this.db.run('UPDATE bike_costs SET date=?, category=?, label=?, amount_ttc=?, vat_rate=? WHERE id=?', [c.date, c.category, c.label, c.amount_ttc, c.vat_rate, c.id]);
+        return c.id;
+      }
+      return this.run('INSERT INTO bike_costs (motorcycle_id, date, category, label, amount_ttc, vat_rate) VALUES (?,?,?,?,?,?)',
+        [c.motorcycle_id, c.date, c.category, c.label, c.amount_ttc, c.vat_rate]);
+    });
+  }
+  deleteBikeCost(id: number) { this.tx(() => this.db.run('DELETE FROM bike_costs WHERE id=?', [id])); }
+
+  // ---------------- parts ----------------
+  listParts(filter: { q?: string; low?: boolean } = {}): Row[] {
+    const where: string[] = [];
+    const p: any[] = [];
+    if (filter.q) { where.push("(IFNULL(reference,'') || ' ' || name || ' ' || IFNULL(category,'')) LIKE ?"); p.push(`%${filter.q}%`); }
+    if (filter.low) where.push('quantity <= min_qty');
+    return this.all(`SELECT * FROM parts ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY name`, p);
+  }
+  savePart(p: { id?: number; reference?: string; name: string; category?: string; sale_ttc: number; vat_rate: number; min_qty: number;
+    initial_qty?: number; initial_cost_ht?: number }): number {
+    if (!p.name?.trim()) throw new AppError('required', { field: 'name' });
+    if (p.reference?.trim()) {
+      const dup = this.one('SELECT id FROM parts WHERE reference=?', [p.reference.trim()]);
+      if (dup && dup.id !== p.id) throw new AppError('duplicate_reference');
+    }
+    return this.tx(() => {
+      if (p.id) {
+        this.db.run('UPDATE parts SET reference=?, name=?, category=?, sale_ttc=?, vat_rate=?, min_qty=? WHERE id=?',
+          [p.reference?.trim() || '', p.name.trim(), p.category || '', p.sale_ttc, p.vat_rate, p.min_qty || 0, p.id]);
+        return p.id;
+      }
+      const id = this.run('INSERT INTO parts (reference, name, category, quantity, avg_cost_ht, sale_ttc, vat_rate, min_qty, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        [p.reference?.trim() || '', p.name.trim(), p.category || '', 0, 0, p.sale_ttc, p.vat_rate, p.min_qty || 0, this.nowIso()]);
+      if (p.initial_qty && p.initial_qty > 0) this.receivePart(id, p.initial_qty, p.initial_cost_ht || 0, 'initial');
+      return id;
+    });
+  }
+  receivePart(partId: number, qty: number, unitCostHt: number, reason = ''): void {
+    if (!Number.isInteger(qty) || qty <= 0) throw new AppError('invalid_qty');
+    if (!Number.isFinite(unitCostHt) || unitCostHt < 0) throw new AppError('invalid_amount');
+    this.tx(() => {
+      const p = this.one('SELECT * FROM parts WHERE id=?', [partId]);
+      if (!p) throw new AppError('not_found');
+      const avg = weightedAverage(p.quantity, p.avg_cost_ht, qty, unitCostHt);
+      this.db.run('UPDATE parts SET quantity=quantity+?, avg_cost_ht=? WHERE id=?', [qty, avg, partId]);
+      this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
+        [partId, this.nowIso(), 'receipt', qty, unitCostHt, '', reason]);
+    });
+  }
+  adjustPart(partId: number, newQty: number, reason: string): void {
+    if (!Number.isInteger(newQty) || newQty < 0) throw new AppError('invalid_qty');
+    if (!reason?.trim()) throw new AppError('required', { field: 'reason' });
+    this.tx(() => {
+      const p = this.one('SELECT * FROM parts WHERE id=?', [partId]);
+      if (!p) throw new AppError('not_found');
+      const delta = newQty - (p.quantity as number);
+      if (delta === 0) return;
+      this.db.run('UPDATE parts SET quantity=? WHERE id=?', [newQty, partId]);
+      this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
+        [partId, this.nowIso(), 'adjustment', delta, p.avg_cost_ht, '', reason]);
+    });
+  }
+  partMovements(partId: number): Row[] {
+    return this.all('SELECT * FROM stock_movements WHERE part_id=? ORDER BY datetime DESC, id DESC', [partId]);
+  }
+  deletePart(id: number) {
+    const used = this.one("SELECT COUNT(*) AS n FROM sale_lines WHERE type='part' AND item_id=?", [id])!.n as number;
+    if (used) throw new AppError('part_has_sale');
+    this.tx(() => {
+      this.db.run('DELETE FROM stock_movements WHERE part_id=?', [id]);
+      this.db.run('DELETE FROM parts WHERE id=?', [id]);
+    });
+  }
+
+  // ---------------- customers ----------------
+  listCustomers(q = ''): Row[] {
+    return this.all("SELECT * FROM customers WHERE (name || ' ' || IFNULL(phone,'') || ' ' || IFNULL(ice,'')) LIKE ? ORDER BY name LIMIT 50", [`%${q}%`]);
+  }
+
+  // ---------------- sales ----------------
+  /** Compute lines without saving (used for the live preview and by createSale). */
+  previewSale(lines: SaleLineIn[]): { lines: Row[]; total_ttc: number; total_ht: number; total_vat: number; profit_ht: number } {
+    const vat = this.vat;
+    const out: Row[] = [];
+    for (const l of lines) {
+      const qty = l.type === 'motorcycle' ? 1 : l.qty;
+      if (!Number.isInteger(qty) || qty <= 0) throw new AppError('invalid_qty');
+      if (!Number.isFinite(l.unit_ttc) || l.unit_ttc < 0) throw new AppError('invalid_amount');
+      const discount = l.discount_ttc || 0;
+      const lineTtc = l.unit_ttc * qty - discount;
+      if (lineTtc < 0) throw new AppError('invalid_discount');
+      if (l.type === 'motorcycle') {
+        const b = this.one('SELECT * FROM motorcycles WHERE id=?', [l.item_id]);
+        if (!b) throw new AppError('not_found');
+        const costs = this.all('SELECT amount_ttc, vat_rate FROM bike_costs WHERE motorcycle_id=?', [b.id]) as any[];
+        const rate = l.vat_rate ?? this.getSettings().defaultVatRate;
+        const r = motorcycleLine({ purchase_ttc: b.purchase_ttc, purchase_vat_rate: b.purchase_vat_rate, tax_scheme: b.tax_scheme, costs }, lineTtc, rate, vat);
+        out.push({
+          type: 'motorcycle', item_id: b.id, qty: 1, unit_ttc: l.unit_ttc, discount_ttc: discount, vat_rate: effRate(rate, vat),
+          tax_scheme: b.tax_scheme,
+          description: [b.brand, b.model, b.year, b.colour].filter(Boolean).join(' '),
+          vin: b.vin || '', plate: b.plate || '', condition: b.condition, ...r, item_status: b.status,
+        });
+      } else {
+        const p = this.one('SELECT * FROM parts WHERE id=?', [l.item_id]);
+        if (!p) throw new AppError('not_found');
+        const rate = l.vat_rate ?? p.vat_rate;
+        const r = partLine(lineTtc, rate, qty, p.avg_cost_ht, vat);
+        out.push({
+          type: 'part', item_id: p.id, qty, unit_ttc: l.unit_ttc, discount_ttc: discount, vat_rate: effRate(rate, vat), tax_scheme: 'normal',
+          description: p.name, reference: p.reference || '', ...r, stock: p.quantity,
+        });
+      }
+    }
+    const sum = (k: string) => out.reduce((s, x) => s + (x[k] as number), 0);
+    return { lines: out, total_ttc: sum('total_ttc'), total_ht: sum('total_ht'), total_vat: sum('total_vat'), profit_ht: sum('profit_ht') };
+  }
+
+  private nextNumber(type: 'invoice' | 'credit', year: number): { number: string; seq: number } {
+    const r = this.one('SELECT MAX(seq) AS m FROM invoices WHERE type=? AND year=?', [type, year]);
+    const seq = ((r?.m as number) || 0) + 1;
+    const prefix = type === 'invoice' ? 'F' : 'AV';
+    return { number: `${prefix}${year}-${String(seq).padStart(4, '0')}`, seq };
+  }
+
+  private snapshotShop() {
+    const s = this.getSettings();
+    const { logo, ...shop } = s.shop; // logo is applied at print time (kept out of the frozen record)
+    return { shop, vatEnabled: s.vatEnabled, footer: s.invoiceFooter, paymentTerms: s.paymentTerms, marginMention: s.marginMention };
+  }
+
+  createSale(input: SaleIn): { saleId: number; invoiceId: number; number: string } {
+    if (!input.lines?.length) throw new AppError('no_lines');
+    if (!input.customer?.name?.trim()) throw new AppError('required', { field: 'customer' });
+    const bikeIds = input.lines.filter((l) => l.type === 'motorcycle').map((l) => l.item_id);
+    if (new Set(bikeIds).size !== bikeIds.length) throw new AppError('bike_twice');
+    return this.tx(() => {
+      const pv = this.previewSale(input.lines);
+      for (const l of pv.lines) {
+        if (l.type === 'motorcycle' && l.item_status === 'sold') throw new AppError('bike_already_sold');
+        if (l.type === 'part' && (l.stock as number) - (l.qty as number) < 0 && !input.allowNegativeStock) {
+          throw new AppError('insufficient_stock', { name: l.description, stock: l.stock });
+        }
+      }
+      // customer
+      const c = input.customer;
+      let customerId = c.id;
+      if (customerId) {
+        this.db.run('UPDATE customers SET name=?, phone=?, address=?, cin=?, ice=? WHERE id=?', [c.name.trim(), c.phone || '', c.address || '', c.cin || '', c.ice || '', customerId]);
+      } else {
+        customerId = this.run('INSERT INTO customers (name, phone, address, cin, ice) VALUES (?,?,?,?,?)', [c.name.trim(), c.phone || '', c.address || '', c.cin || '', c.ice || '']);
+      }
+      const dt = input.datetime || this.nowIso();
+      const saleId = this.run(`INSERT INTO sales (datetime, customer_id, payment_method, status, total_ht, total_vat, total_ttc, notes)
+        VALUES (?,?,?,?,?,?,?,?)`, [dt, customerId, input.payment_method, 'validated', pv.total_ht, pv.total_vat, pv.total_ttc, input.notes || '']);
+      for (const l of pv.lines) {
+        this.run(`INSERT INTO sale_lines (sale_id, type, item_id, description, qty, unit_ttc, discount_ttc, vat_rate, tax_scheme, total_ttc,
+          total_ht, total_vat, cost_ht, profit_ht) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [saleId, l.type, l.item_id, l.description, l.qty, l.unit_ttc, l.discount_ttc, l.vat_rate, l.tax_scheme, l.total_ttc, l.total_ht, l.total_vat, l.cost_ht, l.profit_ht]);
+        if (l.type === 'motorcycle') {
+          this.db.run("UPDATE motorcycles SET status='sold', updated_at=? WHERE id=?", [this.nowIso(), l.item_id]);
+        } else {
+          this.db.run('UPDATE parts SET quantity=quantity-? WHERE id=?', [l.qty, l.item_id]);
+          this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
+            [l.item_id, dt, 'sale', -(l.qty as number), Math.round((l.cost_ht as number) / (l.qty as number)), `sale:${saleId}`, '']);
+        }
+      }
+      const year = Number(dt.slice(0, 4));
+      const { number, seq } = this.nextNumber('invoice', year);
+      const customer = this.one('SELECT * FROM customers WHERE id=?', [customerId]);
+      const data = {
+        ...this.snapshotShop(), number, type: 'invoice', date: dt, customer, payment_method: input.payment_method,
+        lines: pv.lines.map(({ item_status, stock, ...rest }) => rest),
+        totals: { ht: pv.total_ht, vat: pv.total_vat, ttc: pv.total_ttc, byRate: this.vatByRate(pv.lines) },
+      };
+      const invoiceId = this.run('INSERT INTO invoices (number, type, year, seq, sale_id, issue_datetime, data_json) VALUES (?,?,?,?,?,?,?)',
+        [number, 'invoice', year, seq, saleId, dt, JSON.stringify(data)]);
+      this.db.run('UPDATE sales SET invoice_id=? WHERE id=?', [invoiceId, saleId]);
+      this.audit('sale_validated', { saleId, number, total_ttc: pv.total_ttc });
+      return { saleId, invoiceId, number };
+    });
+  }
+
+  private vatByRate(lines: Row[]): { rate: number; ht: number; vat: number }[] {
+    const m = new Map<number, { rate: number; ht: number; vat: number }>();
+    for (const l of lines) {
+      if (l.vat_hidden || !l.vat_rate) continue;
+      const e = m.get(l.vat_rate) || { rate: l.vat_rate, ht: 0, vat: 0 };
+      e.ht += l.total_ht; e.vat += l.total_vat;
+      m.set(l.vat_rate, e);
+    }
+    return [...m.values()].sort((a, b) => b.rate - a.rate);
+  }
+
+  cancelSale(saleId: number, reason: string): { creditNoteId: number; number: string } {
+    if (!reason?.trim()) throw new AppError('required', { field: 'reason' });
+    return this.tx(() => {
+      const s = this.one('SELECT * FROM sales WHERE id=?', [saleId]);
+      if (!s) throw new AppError('not_found');
+      if (s.status === 'cancelled') throw new AppError('already_cancelled');
+      const lines = this.all('SELECT * FROM sale_lines WHERE sale_id=?', [saleId]);
+      const dt = this.nowIso();
+      for (const l of lines) {
+        if (l.type === 'motorcycle') this.db.run("UPDATE motorcycles SET status='in_stock', updated_at=? WHERE id=?", [dt, l.item_id]);
+        else {
+          this.db.run('UPDATE parts SET quantity=quantity+? WHERE id=?', [l.qty, l.item_id]);
+          this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
+            [l.item_id, dt, 'return', l.qty, Math.round(l.cost_ht / l.qty), `sale:${saleId}`, reason]);
+        }
+      }
+      const inv = this.one('SELECT * FROM invoices WHERE id=?', [s.invoice_id]);
+      const orig = JSON.parse(inv!.data_json as string);
+      const year = Number(dt.slice(0, 4));
+      const { number, seq } = this.nextNumber('credit', year);
+      const neg = (n: number) => -n;
+      const data = {
+        ...orig, ...this.snapshotShop(), number, type: 'credit', date: dt, refInvoice: orig.number, reason,
+        lines: orig.lines.map((l: Row) => ({ ...l, total_ttc: neg(l.total_ttc), total_ht: neg(l.total_ht), total_vat: neg(l.total_vat) })),
+        totals: {
+          ht: neg(orig.totals.ht), vat: neg(orig.totals.vat), ttc: neg(orig.totals.ttc),
+          byRate: orig.totals.byRate.map((r: Row) => ({ rate: r.rate, ht: neg(r.ht), vat: neg(r.vat) })),
+        },
+      };
+      const creditNoteId = this.run('INSERT INTO invoices (number, type, year, seq, sale_id, issue_datetime, data_json) VALUES (?,?,?,?,?,?,?)',
+        [number, 'credit', year, seq, saleId, dt, JSON.stringify(data)]);
+      this.db.run("UPDATE sales SET status='cancelled', credit_note_id=?, cancelled_at=?, cancel_reason=? WHERE id=?", [creditNoteId, dt, reason, saleId]);
+      this.audit('sale_cancelled', { saleId, invoice: orig.number, creditNote: number, reason });
+      return { creditNoteId, number };
+    });
+  }
+
+  listSales(range?: [string, string], status?: string): Row[] {
+    const where: string[] = [];
+    const p: any[] = [];
+    if (range) { where.push('s.datetime >= ? AND s.datetime < ?'); p.push(...range); }
+    if (status) { where.push('s.status = ?'); p.push(status); }
+    return this.all(`SELECT s.*, c.name AS customer_name, i.number AS invoice_number, cn.number AS credit_number,
+      (SELECT SUM(profit_ht) FROM sale_lines WHERE sale_id=s.id) AS profit_ht,
+      (SELECT group_concat(description, ' + ') FROM sale_lines WHERE sale_id=s.id) AS summary
+      FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN invoices i ON i.id=s.invoice_id LEFT JOIN invoices cn ON cn.id=s.credit_note_id
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.datetime DESC, s.id DESC`, p);
+  }
+  getSale(id: number): Row {
+    const s = this.listSales().find((x) => x.id === id);
+    if (!s) throw new AppError('not_found');
+    s.lines = this.all('SELECT * FROM sale_lines WHERE sale_id=?', [id]);
+    s.customer = this.one('SELECT * FROM customers WHERE id=?', [s.customer_id]);
+    return s;
+  }
+
+  // ---------------- invoices ----------------
+  listInvoices(year?: number): Row[] {
+    return this.all(`SELECT i.id, i.number, i.type, i.year, i.sale_id, i.issue_datetime, i.pdf_path,
+      json_extract(i.data_json, '$.customer.name') AS customer_name, json_extract(i.data_json, '$.totals.ttc') AS total_ttc
+      FROM invoices i ${year ? 'WHERE i.year=?' : ''} ORDER BY i.issue_datetime DESC, i.id DESC`, year ? [year] : []);
+  }
+  getInvoice(id: number): Row {
+    const i = this.one('SELECT * FROM invoices WHERE id=?', [id]);
+    if (!i) throw new AppError('not_found');
+    return { ...i, data: JSON.parse(i.data_json as string) };
+  }
+  setInvoicePdf(id: number, path: string) { this.tx(() => this.db.run('UPDATE invoices SET pdf_path=? WHERE id=?', [path, id])); }
+
+  // ---------------- charges ----------------
+  saveCharge(c: { id?: number; date: string; category: string; label: string; amount_ttc: number; vat_rate: number; notes?: string }): number {
+    if (!c.date) throw new AppError('required', { field: 'date' });
+    if (!Number.isFinite(c.amount_ttc) || c.amount_ttc < 0) throw new AppError('invalid_amount');
+    const ht = htFromTtc(c.amount_ttc, effRate(c.vat_rate, this.vat));
+    return this.tx(() => {
+      if (c.id) {
+        this.db.run('UPDATE charges SET date=?, category=?, label=?, amount_ttc=?, vat_rate=?, amount_ht=?, notes=? WHERE id=?',
+          [c.date, c.category, c.label, c.amount_ttc, c.vat_rate, ht, c.notes || '', c.id]);
+        return c.id;
+      }
+      return this.run('INSERT INTO charges (date, category, label, amount_ttc, vat_rate, amount_ht, notes) VALUES (?,?,?,?,?,?,?)',
+        [c.date, c.category, c.label, c.amount_ttc, c.vat_rate, ht, c.notes || '']);
+    });
+  }
+  deleteCharge(id: number) { this.tx(() => this.db.run('DELETE FROM charges WHERE id=?', [id])); }
+  listCharges(range?: [string, string], category?: string): Row[] {
+    const where: string[] = [];
+    const p: any[] = [];
+    if (range) { where.push('date >= ? AND date < ?'); p.push(range[0].slice(0, 10), range[1].slice(0, 10)); }
+    if (category) { where.push('category = ?'); p.push(category); }
+    return this.all(`SELECT * FROM charges ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, id DESC`, p);
+  }
+
+  // ---------------- dashboard ----------------
+  periodStats(range: [string, string]) {
+    const r = this.one(`SELECT
+        IFNULL(SUM(CASE WHEN l.type='motorcycle' THEN l.qty END),0) AS bikes,
+        IFNULL(SUM(CASE WHEN l.type='part' THEN l.total_ttc END),0) AS parts_ttc,
+        IFNULL(SUM(l.total_ttc),0) AS revenue_ttc,
+        IFNULL(SUM(l.total_vat),0) AS vat,
+        IFNULL(SUM(l.profit_ht),0) AS profit_ht
+      FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.status='validated' AND s.datetime >= ? AND s.datetime < ?`, range)!;
+    const ch = this.one('SELECT IFNULL(SUM(amount_ht),0) AS ht FROM charges WHERE date >= ? AND date < ?', [range[0].slice(0, 10), range[1].slice(0, 10)])!;
+    return { ...r, charges_ht: ch.ht as number, net_ht: (r.profit_ht as number) - (ch.ht as number) } as {
+      bikes: number; parts_ttc: number; revenue_ttc: number; vat: number; profit_ht: number; charges_ht: number; net_ht: number;
+    };
+  }
+  dashboard(now = this.now()) {
+    const periods = Object.fromEntries((['morning', 'today', 'month', 'year'] as PeriodKey[]).map((k) => [k, this.periodStats(periodRange(k, now))]));
+    const y = now.getFullYear();
+    const months = Array.from({ length: 12 }, (_, m) => {
+      const start = toLocalIso(new Date(y, m, 1)), end = toLocalIso(new Date(y, m + 1, 1));
+      const s = this.periodStats([start, end]);
+      return { month: m + 1, bikes: s.bikes, revenue_ttc: s.revenue_ttc, profit_ht: s.profit_ht, net_ht: s.net_ht };
+    });
+    const yr = periodRange('year', now);
+    const topModels = this.all(`SELECT TRIM(IFNULL(m.brand,'') || ' ' || IFNULL(m.model, l.description)) AS model, COUNT(*) AS n, SUM(l.profit_ht) AS profit_ht
+      FROM sale_lines l JOIN sales s ON s.id=l.sale_id LEFT JOIN motorcycles m ON m.id=l.item_id
+      WHERE s.status='validated' AND l.type='motorcycle' AND s.datetime >= ? AND s.datetime < ? GROUP BY 1 ORDER BY n DESC, profit_ht DESC LIMIT 5`, yr);
+    const stockBikes = this.listMotorcycles().filter((b) => b.status !== 'sold');
+    const lowParts = this.all('SELECT id, name, reference, quantity, min_qty FROM parts WHERE quantity <= min_qty ORDER BY quantity LIMIT 10');
+    const partsValue = this.one('SELECT IFNULL(SUM(MAX(quantity,0) * avg_cost_ht),0) AS v FROM parts')!.v as number;
+    return {
+      periods, months, topModels, lowParts,
+      stock: { bikes: stockBikes.length, bikesValueHt: stockBikes.reduce((s, b) => s + b.cost_price_ht, 0), partsValueHt: partsValue },
+    };
+  }
+
+  // ---------------- restore support ----------------
+  dumpAll(): Record<TableName, Row[]> {
+    return Object.fromEntries(TABLES.map((t) => [t, this.all(`SELECT * FROM ${t} ORDER BY id`)])) as Record<TableName, Row[]>;
+  }
+  columns(table: TableName): string[] {
+    return this.all(`PRAGMA table_info(${table})`).map((r) => r.name as string);
+  }
+  restoreAll(data: Partial<Record<TableName, Row[]>>, settings?: Partial<Settings>) {
+    if (!this.isEmpty()) throw new AppError('restore_not_empty');
+    this.tx(() => {
+      for (const t of TABLES) {
+        this.db.run(`DELETE FROM ${t}`);
+        const cols = this.columns(t);
+        for (const row of data[t] || []) {
+          const keys = cols.filter((c) => c in row);
+          this.db.run(`INSERT INTO ${t} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`, keys.map((k) => row[k] ?? null));
+        }
+      }
+      if (settings) this.setRaw('app', { ...this.getSettings(), ...settings });
+      this.audit('restore', Object.fromEntries(TABLES.map((t) => [t, (data[t] || []).length])));
+    });
+  }
+}
