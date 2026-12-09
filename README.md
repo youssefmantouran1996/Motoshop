@@ -8,7 +8,7 @@ Design: `docs/superpowers/specs/2026-12-09-moto-shop-design.md`.
 
 ## Install (shop PC)
 
-Run `MotoShopManager-Setup-1.0.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
+Run `MotoShopManager-Setup-1.1.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
 The installer isn't code-signed yet, so Windows SmartScreen shows "Windows protected your PC" →
 **More info → Run anyway**.
 
@@ -58,6 +58,17 @@ src/renderer/   React interface (pages/)
 installer/      NSIS installer script
 tests/          vitest
 ```
+
+## Changes in 1.1.0
+
+- Motorcycles are added by arrival with a quantity per colour (e.g. Honda C50: 100 black + 30 grey). The list shows one row per
+  model + colour; each motorcycle is still tracked on its own (chassis number, reserved, sold).
+- Colours are picked from a palette.
+- New motorcycles only: condition and used-bike (margin) VAT options removed. Purchase price is entered TTC with the shop's
+  default VAT rate.
+- Arrival costs (transport, customs…) are split evenly over the motorcycles of the arrival.
+- Chassis number can be typed at the sale; selling a model + colour takes the oldest unit first.
+- Databases from 1.0.0 are upgraded automatically on first start.
 
 ## Rules worth knowing
 

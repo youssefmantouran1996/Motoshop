@@ -76,11 +76,6 @@ export function SettingsPage() {
                 </select>
               </Field>
               <span />
-              {LANGS.map((l) => (
-                <Field key={l.code} label={`${t('marginMention')} — ${l.name}`} className="span2">
-                  <input className="in" dir={l.code === 'ar' ? 'rtl' : 'ltr'} value={s.marginMention[l.code]} onChange={(e) => setS({ ...s, marginMention: { ...s.marginMention, [l.code]: e.target.value } })} />
-                </Field>
-              ))}
             </div>
           </section>
           <section className="panel">

@@ -184,3 +184,20 @@ table.t tfoot td { font-weight: 600; border-top: 1px solid var(--line); border-b
 @media (max-width: 1250px) { .dash { grid-template-columns: repeat(2, 1fr); } }
 .sale-side { display: grid; gap: 14px; align-content: start; }
 @media (max-width: 1560px) { .sale { grid-template-columns: 1fr; } .sale-side { grid-template-columns: 1.4fr 1fr; align-items: start; } }
+
+/* ---------- colours ---------- */
+.swatch { display: inline-block; border-radius: 50%; border: 1px solid rgba(20, 26, 48, .25); flex: none; }
+.swatch-l { display: inline-flex; align-items: center; gap: 7px; }
+.palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { width: 32px; height: 32px; border-radius: 50%; border: 2px solid transparent; background: none; padding: 3px; cursor: pointer; display: grid; place-items: center; }
+.chip .swatch { width: 24px; height: 24px; }
+.chip:hover { border-color: var(--line); }
+.chip.on { border-color: var(--majorelle); box-shadow: 0 0 0 2px var(--majorelle-soft); }
+.chip:disabled { opacity: .25; cursor: not-allowed; }
+.colour-row { display: grid; grid-template-columns: 1fr 110px 36px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.colour-row:last-of-type { border-bottom: 0; }
+.big-n { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lot { border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 12px; }
+.lot-h { display: flex; gap: 10px; align-items: center; padding: 10px 14px; flex-wrap: wrap; border-bottom: 1px solid var(--line-2); }
+.lot-h b { flex: 1; }
+.unit-vin { height: 28px; max-width: 220px; font-size: 13px; }

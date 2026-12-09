@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatMoney, parseMoney, periodRange, toLocalDate, toLocalIso } from '../core/calc';
-import { t as tr, type Lang } from '../core/i18n';
+import { COLOURS, colourHex, t as tr, tCat, type Lang } from '../core/i18n';
 import type { Settings } from '../core/store';
 import { errorText } from './api';
 
@@ -173,3 +173,32 @@ export function makeT(lang: Lang) {
 }
 
 export { errorText };
+
+// ---------------- colours ----------------
+export function Swatch({ colour, size = 16, withName = true }: { colour: string; size?: number; withName?: boolean }) {
+  const { lang } = useApp();
+  const hex = colourHex(colour);
+  return (
+    <span className="swatch-l">
+      {hex && <span className="swatch" style={{ width: size, height: size, background: hex }} />}
+      {withName && <span>{tCat(lang, 'col', colour) || '—'}</span>}
+    </span>
+  );
+}
+
+export function ColourPicker({ value, onChange, taken = [] }: { value: string; onChange: (c: string) => void; taken?: string[] }) {
+  const { lang } = useApp();
+  return (
+    <div className="palette" role="radiogroup">
+      {COLOURS.filter((c) => !taken.includes(c.key) || c.key === value).map((c) => {
+        const name = tCat(lang, 'col', c.key);
+        return (
+          <button key={c.key} type="button" role="radio" aria-checked={value === c.key} title={name} aria-label={name}
+            className={`chip ${value === c.key ? 'on' : ''}`} onClick={() => onChange(c.key)}>
+            <span className="swatch" style={{ background: c.hex }} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}

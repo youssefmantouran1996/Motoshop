@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
 import { LANGS, tCat, type Lang } from '../../core/i18n';
 import { ApiError, call } from '../api';
-import { Field, Modal, Money, MoneyInput, RateSelect, useApp, useLoad } from '../ui';
+import { Field, Modal, Money, MoneyInput, RateSelect, Swatch, useApp, useLoad } from '../ui';
 
-interface Line { key: number; type: 'motorcycle' | 'part'; item_id: number | null; qty: number; unit_ttc: number | null; discount_ttc: number | null; vat_rate: number }
+interface Line { key: number; type: 'motorcycle' | 'part'; item_id: number | null; group?: string | null; vin?: string; qty: number; unit_ttc: number | null; discount_ttc: number | null; vat_rate: number }
 const PAYMENTS = ['cash', 'card', 'transfer', 'cheque', 'credit', 'other'];
 let keySeq = 1;
 
 export function NewSale() {
   const { t, lang, settings, params, go, fail, confirm } = useApp();
-  const [bikes] = useLoad<any[]>(() => call('listMotorcycles', {}), []);
+  const [groups] = useLoad<any[]>(() => call('stockGroups', {}), []);
   const [parts] = useLoad<any[]>(() => call('listParts', {}), []);
   const [customers] = useLoad<any[]>(() => call('listCustomers', ''), []);
   const [lines, setLines] = useState<Line[]>(() =>
-    params.bikeId ? [{ key: keySeq++, type: 'motorcycle', item_id: Number(params.bikeId), qty: 1, unit_ttc: null, discount_ttc: null, vat_rate: settings.defaultVatRate }] : []);
+    params.group ? [{ key: keySeq++, type: 'motorcycle', item_id: null, group: String(params.group), qty: 1, unit_ttc: null, discount_ttc: null, vat_rate: settings.defaultVatRate }] : []);
+  // prefill the selling price of a line opened from the stock page once groups are loaded
+  useEffect(() => {
+    if (!groups) return;
+    setLines((ls) => ls.map((l) => (l.type === 'motorcycle' && l.group && l.unit_ttc === null ? { ...l, unit_ttc: groups.find((g) => g.key === l.group)?.sale_ttc ?? null } : l)));
+  }, [groups]);
   const [cust, setCust] = useState<any>({ name: '', phone: '', address: '', cin: '', ice: '' });
   const [payment, setPayment] = useState('cash');
   const [notes, setNotes] = useState('');
@@ -21,13 +26,25 @@ export function NewSale() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<any>(null);
 
-  const available = (bikes || []).filter((b) => b.status !== 'sold');
-  const ready = lines.filter((l) => l.item_id && l.unit_ttc !== null && l.qty > 0);
+  // each motorcycle line takes the next unit of its model+colour (oldest first)
+  const used: Record<string, number> = {};
+  const resolved: Line[] = lines.map((l) => {
+    if (l.type !== 'motorcycle') return l;
+    const g = groups?.find((x) => x.key === l.group);
+    if (!g) return { ...l, item_id: null };
+    const k = used[g.key] || 0;
+    used[g.key] = k + 1;
+    const unit = g.available[k];
+    return { ...l, item_id: unit ? unit.id : null, vin: l.vin ?? unit?.vin ?? '' };
+  });
+  const ready = resolved.filter((l) => l.item_id && l.unit_ttc !== null && l.qty > 0);
+  const linePayload = (l: Line) => ({ type: l.type, item_id: l.item_id, qty: l.qty, unit_ttc: l.unit_ttc ?? NaN, discount_ttc: l.discount_ttc || 0, vat_rate: l.vat_rate,
+    ...(l.type === 'motorcycle' ? { vin: l.vin || '' } : {}) });
 
   useEffect(() => {
     if (!ready.length) { setPreview(null); return; }
     const h = setTimeout(() => {
-      call('previewSale', ready.map((l) => ({ type: l.type, item_id: l.item_id, qty: l.qty, unit_ttc: l.unit_ttc, discount_ttc: l.discount_ttc || 0, vat_rate: l.vat_rate })))
+      call('previewSale', ready.map(linePayload))
         .then(setPreview).catch(() => setPreview(null));
     }, 150);
     return () => clearTimeout(h);
@@ -46,7 +63,7 @@ export function NewSale() {
     try {
       const r = await call('createSale', {
         customer: cust, payment_method: payment, notes, allowNegativeStock,
-        lines: lines.filter((l) => l.item_id).map((l) => ({ type: l.type, item_id: l.item_id, qty: l.qty, unit_ttc: l.unit_ttc ?? NaN, discount_ttc: l.discount_ttc || 0, vat_rate: l.vat_rate })),
+        lines: resolved.filter((l) => l.item_id).map(linePayload),
       });
       setDone(r);
     } catch (e) {
@@ -59,7 +76,7 @@ export function NewSale() {
     } finally { setBusy(false); }
   };
 
-  const pv = (i: number) => preview?.lines?.[ready.findIndex((r) => r.key === lines[i].key)];
+  const pv = (i: number) => { const j = ready.findIndex((r) => r.key === lines[i].key); return j < 0 ? undefined : preview?.lines?.[j]; };
 
   return (
     <>
@@ -83,17 +100,28 @@ export function NewSale() {
               <tbody>
                 {lines.map((l, i) => {
                   const p = pv(i);
-                  const item = l.type === 'motorcycle' ? bikes?.find((b) => b.id === l.item_id) : parts?.find((x) => x.id === l.item_id);
                   return (
                     <tr key={l.key}>
                       <td>
                         {l.type === 'motorcycle' ? (
-                          <select className="in" value={l.item_id ?? ''} onChange={(e) => upd(l.key, { item_id: Number(e.target.value) || null })}>
-                            <option value="">{t('chooseBike')}</option>
-                            {(l.item_id && !available.some((b) => b.id === l.item_id) && item ? [item, ...available] : available).map((b) => (
-                              <option key={b.id} value={b.id}>{b.brand} {b.model} {b.year || ''} {b.colour || ''} {b.vin ? `— ${b.vin}` : ''}</option>
-                            ))}
-                          </select>
+                          <>
+                            <select className="in" value={l.group ?? ''} onChange={(e) => {
+                              const g = groups?.find((x) => x.key === e.target.value);
+                              upd(l.key, { group: g?.key ?? null, vin: undefined, unit_ttc: l.unit_ttc ?? g?.sale_ttc ?? null });
+                            }}>
+                              <option value="">{t('chooseModel')}</option>
+                              {groups?.filter((g) => g.in_stock > 0 || g.key === l.group).map((g) => (
+                                <option key={g.key} value={g.key}>{g.brand} {g.model} — {tCat(lang, 'col', g.colour)} ({g.in_stock})</option>
+                              ))}
+                            </select>
+                            {l.group && (resolved[i].item_id ? (
+                              <div className="row" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
+                                {groups?.find((g) => g.key === l.group) && <Swatch colour={groups.find((g) => g.key === l.group).colour} withName={false} />}
+                                <input className="in" dir="ltr" style={{ height: 30, fontSize: 13 }} placeholder={t('vinAtSale')} value={resolved[i].vin || ''}
+                                  onChange={(e) => upd(l.key, { vin: e.target.value.toUpperCase() })} />
+                              </div>
+                            ) : <div className="small loss">{t('noneInStock')}</div>)}
+                          </>
                         ) : (
                           <select className="in" value={l.item_id ?? ''} onChange={(e) => {
                             const part = parts?.find((x) => x.id === Number(e.target.value));
@@ -103,7 +131,6 @@ export function NewSale() {
                             {parts?.map((x) => <option key={x.id} value={x.id}>{x.name}{x.reference ? ` (${x.reference})` : ''} — {x.quantity}</option>)}
                           </select>
                         )}
-                        {l.type === 'motorcycle' && item && settings.vatEnabled && item.tax_scheme === 'margin' && <div className="small muted">{t('marginLine')}</div>}
                       </td>
                       <td>{l.type === 'part' ? <input className="in" type="number" min={1} value={l.qty} onChange={(e) => upd(l.key, { qty: Math.max(1, Number(e.target.value) || 1) })} /> : <span className="muted">1</span>}</td>
                       <td><MoneyInput value={l.unit_ttc} onChange={(v) => upd(l.key, { unit_ttc: v })} /></td>

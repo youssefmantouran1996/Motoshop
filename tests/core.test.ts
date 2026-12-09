@@ -210,3 +210,62 @@ describe('store', () => {
     expect(fresh.listMotorcycles().length).toBe(1);
   });
 });
+
+describe('stock by quantity and colour', () => {
+  let s: Store;
+  beforeEach(() => { s = new Store(SQL); s.now = () => new Date(2026, 11, 9, 10, 0); });
+
+  it('creates units per colour, groups them, splits arrival costs, sells first-in first-out', () => {
+    const lot = s.addStock({ brand: 'Honda', model: 'C50', year: 2026, purchase_ttc: 1_200_000, sale_ttc: 1_500_000, purchase_date: '2026-12-01',
+      colours: [{ colour: 'black', qty: 100 }, { colour: 'grey', qty: 30 }] });
+    const groups = s.stockGroups();
+    expect(groups.map((g) => [g.colour, g.in_stock])).toEqual([['black', 100], ['grey', 30]]);
+    expect(groups[0].sale_ttc).toBe(1_500_000);
+    // purchase 12 000 TTC → 10 000 HT each
+    expect(groups[0].cost_avg_ht).toBe(1_000_000);
+    // transport for the whole arrival: 15 600 TTC (13 000 HT) → 100 HT per bike
+    s.saveLotCost({ lot_id: lot, date: '2026-12-02', category: 'transport', label: 'Camion', amount_ttc: 1_560_000, vat_rate: 20 });
+    expect(s.stockGroups()[0].cost_avg_ht).toBe(1_000_000 + 10_000);
+
+    const black = s.stockGroups()[0];
+    const first = black.available[0].id;
+    const r = s.createSale({ customer: { name: 'A' }, payment_method: 'cash', lines: [{ type: 'motorcycle', item_id: first, qty: 1, unit_ttc: 1_500_000, vin: 'lc50abc123' }] });
+    const inv = s.getInvoice(r.invoiceId).data;
+    expect(inv.lines[0].vin).toBe('LC50ABC123');
+    expect(inv.lines[0].colour).toBe('black');
+    expect(inv.lines[0].description).toBe('Honda C50 2026');
+    // profit HT = 12 500 − 10 000 − 100 = 2 400
+    expect(inv.lines[0].profit_ht).toBe(240_000);
+    const after = s.stockGroups().find((g) => g.colour === 'black')!;
+    expect(after.in_stock).toBe(99);
+    expect(after.sold).toBe(1);
+    expect(after.available[0].id).not.toBe(first);
+    // same chassis number cannot be used twice
+    expect(() => s.createSale({ customer: { name: 'B' }, payment_method: 'cash', lines: [{ type: 'motorcycle', item_id: after.available[0].id, qty: 1, unit_ttc: 1, vin: 'LC50ABC123' }] }))
+      .toThrowError(/duplicate_vin/);
+    expect(s.stockGroups().find((g) => g.colour === 'black')!.in_stock).toBe(99);
+    // arrival with sales cannot be deleted
+    expect(() => s.deleteLot(lot)).toThrowError(/lot_has_sales/);
+    const d = s.groupDetail(after.key);
+    expect(d.lots[0].total).toBe(130);
+    expect(d.units.length).toBe(100);
+  });
+
+  it('editing the arrival price updates its unsold motorcycles; add more units later', () => {
+    const lot = s.addStock({ brand: 'SYM', model: 'Orbit', purchase_ttc: 1_000_000, colours: [{ colour: 'red', qty: 2 }] });
+    s.updateLot(lot, { brand: 'SYM', model: 'Orbit II', purchase_ttc: 1_100_000 });
+    s.addUnits(lot, [{ colour: 'blue', qty: 3 }]);
+    const g = s.stockGroups();
+    expect(g.find((x) => x.colour === 'blue')!.in_stock).toBe(3);
+    expect(g.every((x) => x.model === 'Orbit II')).toBe(true);
+    expect(g.find((x) => x.colour === 'red')!.purchase_min).toBe(1_100_000);
+    expect(() => s.addStock({ model: 'X', purchase_ttc: 1, colours: [] })).toThrowError(/no_colours/);
+  });
+
+  it('opens a v1 database and migrates it', () => {
+    const v1 = new Store(SQL);
+    v1.saveMotorcycle({ brand: 'Old', model: 'Bike', colour: 'Noir', condition: 'new', tax_scheme: 'normal', purchase_ttc: 100, purchase_vat_rate: 20 });
+    const reopened = new Store(SQL, v1.export());
+    expect(reopened.stockGroups()[0].in_stock).toBe(1);
+  });
+});

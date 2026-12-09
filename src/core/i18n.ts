@@ -272,6 +272,54 @@ const D = {
   categories: ['Catégories', 'الفئات', 'Categories'],
   dataFolder: ['Dossier des données', 'مجلد البيانات', 'Data folder'],
 
+  // ---- stock by quantity / colours
+  addStock: ['Ajouter au stock', 'إضافة إلى المخزون', 'Add to stock'],
+  coloursQty: ['Couleurs et quantités', 'الألوان والكميات', 'Colours and quantities'],
+  addColour: ['+ Ajouter une couleur', '+ إضافة لون', '+ Add a colour'],
+  chooseColour: ['Choisissez une couleur', 'اختر لوناً', 'Choose a colour'],
+  totalBikes: ['Total : {n} motos', 'المجموع: {n} دراجة', 'Total: {n} motorcycles'],
+  totalPurchase: ["Valeur d'achat", 'قيمة الشراء', 'Purchase value'],
+  purchasePriceUnit: ["Prix d'achat TTC (par moto)", 'ثمن الشراء شامل الضريبة (للدراجة)', 'Purchase price incl. VAT (per motorcycle)'],
+  suggestedSale: ['Prix de vente TTC (par moto)', 'ثمن البيع شامل الضريبة (للدراجة)', 'Selling price incl. VAT (per motorcycle)'],
+  inStockShort: ['En stock', 'في المخزون', 'In stock'],
+  reservedShort: ['Réservées', 'محجوزة', 'Reserved'],
+  soldShort: ['Vendues', 'مباعة', 'Sold'],
+  avgCostPriceHt: ['Prix de revient HT moyen', 'متوسط سعر التكلفة دون ضريبة', 'Average cost price excl. VAT'],
+  arrivals: ['Arrivages', 'الوصولات', 'Arrivals'],
+  arrivalOf: ['Arrivage du {date}', 'وصول بتاريخ {date}', 'Arrival of {date}'],
+  arrivalCosts: ['Frais de cet arrivage (répartis sur {n} motos)', 'مصاريف هذا الوصول (موزعة على {n} دراجة)', 'Costs of this arrival (split over {n} motorcycles)'],
+  perBike: ['par moto', 'للدراجة', 'per motorcycle'],
+  addBikesToLot: ['Ajouter des motos', 'إضافة دراجات', 'Add motorcycles'],
+  editArrival: ["Modifier l'arrivage", 'تعديل الوصول', 'Edit arrival'],
+  deleteArrival: ["Supprimer l'arrivage", 'حذف الوصول', 'Delete arrival'],
+  unitsTitle: ['Motos une par une', 'الدراجات واحدة بواحدة', 'Motorcycles one by one'],
+  reserve: ['Réserver', 'حجز', 'Reserve'],
+  unreserve: ['Remettre en stock', 'إرجاع إلى المخزون', 'Back in stock'],
+  vinAtSale: ['N° de châssis (facultatif)', 'رقم الهيكل (اختياري)', 'Chassis number (optional)'],
+  chooseModel: ['Choisir un modèle en stock', 'اختر طرازاً من المخزون', 'Choose a model in stock'],
+  noneInStock: ['Aucune moto en stock', 'لا توجد دراجات في المخزون', 'No motorcycles in stock'],
+  invoiceShort: ['Facture', 'فاتورة', 'Invoice'],
+  showSold: ['Afficher les vendues', 'عرض المباعة', 'Show sold'],
+  col_black: ['Noir', 'أسود', 'Black'],
+  col_white: ['Blanc', 'أبيض', 'White'],
+  col_grey: ['Gris', 'رمادي', 'Grey'],
+  col_silver: ['Argent', 'فضي', 'Silver'],
+  col_red: ['Rouge', 'أحمر', 'Red'],
+  col_burgundy: ['Bordeaux', 'عنابي', 'Burgundy'],
+  col_orange: ['Orange', 'برتقالي', 'Orange'],
+  col_yellow: ['Jaune', 'أصفر', 'Yellow'],
+  col_green: ['Vert', 'أخضر', 'Green'],
+  col_blue: ['Bleu', 'أزرق', 'Blue'],
+  col_navy: ['Bleu marine', 'أزرق داكن', 'Navy'],
+  col_brown: ['Marron', 'بني', 'Brown'],
+  col_beige: ['Beige', 'بيج', 'Beige'],
+  col_pink: ['Rose', 'وردي', 'Pink'],
+  col_purple: ['Violet', 'بنفسجي', 'Purple'],
+  col_matte_black: ['Noir mat', 'أسود مطفي', 'Matte black'],
+  err_no_colours: ['Choisissez au moins une couleur avec une quantité', 'اختر لوناً واحداً على الأقل مع الكمية', 'Choose at least one colour with a quantity'],
+  err_lot_has_sales: ['Des motos de cet arrivage sont déjà vendues : suppression impossible', 'بعض دراجات هذا الوصول مباعة: لا يمكن الحذف', 'Some motorcycles from this arrival are sold: it cannot be deleted'],
+  xl_lots: ['Arrivages', 'الوصولات', 'Arrivals'],
+
   // ---- errors
   err_required: ['Champ obligatoire : {field}', 'حقل إلزامي: {field}', 'Required field: {field}'],
   err_invalid_amount: ['Montant invalide', 'مبلغ غير صالح', 'Invalid amount'],
@@ -350,9 +398,18 @@ export function t(lang: Lang, key: Key | string, params?: Record<string, unknown
 }
 
 /** Translate a stored category code; custom categories (typed by the user) are shown as-is. */
-export function tCat(lang: Lang, prefix: 'ch' | 'bc' | 'pc' | 'pm' | 'st' | 'mv' | 'cond' | 'scheme', code: string): string {
+export function tCat(lang: Lang, prefix: 'ch' | 'bc' | 'pc' | 'pm' | 'st' | 'mv' | 'cond' | 'scheme' | 'col', code: string): string {
   const k = `${prefix}_${code}`;
   return k in D ? t(lang, k) : code;
 }
 
 export const isRtl = (lang: Lang) => lang === 'ar';
+
+/** Colour palette for motorcycles (stored as the key). */
+export const COLOURS: { key: string; hex: string }[] = [
+  { key: 'black', hex: '#15171c' }, { key: 'matte_black', hex: '#3a3c40' }, { key: 'white', hex: '#ffffff' }, { key: 'grey', hex: '#8a9099' },
+  { key: 'silver', hex: '#c9ced6' }, { key: 'red', hex: '#d0281f' }, { key: 'burgundy', hex: '#7b1e2b' }, { key: 'orange', hex: '#ee6a12' },
+  { key: 'yellow', hex: '#f4c20d' }, { key: 'green', hex: '#2e7d32' }, { key: 'blue', hex: '#1f5fd6' }, { key: 'navy', hex: '#1b2a57' },
+  { key: 'brown', hex: '#6d4c41' }, { key: 'beige', hex: '#d9c4a3' }, { key: 'pink', hex: '#e86aa6' }, { key: 'purple', hex: '#6a3fb5' },
+];
+export const colourHex = (key: string) => COLOURS.find((c) => c.key === key)?.hex;

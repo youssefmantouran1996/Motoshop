@@ -31,7 +31,7 @@ export function renderInvoiceHtml(data: any, lang: Lang, fontCss = ''): string {
     if (l.reference) sub.push(`${L('reference')} : ${v(l.reference)}`);
     const sign = credit ? -1 : 1;
     return `<tr>
-      <td class="desc"><b>${v(l.description)}</b>${sub.length ? `<div class="sub">${sub.join(' · ')}</div>` : ''}</td>
+      <td class="desc"><b>${v(l.description)}${l.colour ? ` — ${esc(tCat(lang, 'col', l.colour))}` : ''}</b>${sub.length ? `<div class="sub">${sub.join(' · ')}</div>` : ''}</td>
       <td class="num">${l.qty}</td>
       <td class="num">${m(l.unit_ttc * sign)}</td>
       <td class="num">${l.discount_ttc ? m(l.discount_ttc * sign) : '—'}</td>
