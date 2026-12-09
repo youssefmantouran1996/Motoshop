@@ -41,7 +41,7 @@ Success = the owner records a sale and prints the invoice in about a minute, and
 ## 3. Constraints
 
 - **Windows 10/11, 64-bit**, one PC, no internet needed.
-- Built and packaged from the owner's **Mac**; the Windows installer must be buildable without a Windows machine.
+- The Windows installer must be buildable without a local Windows machine (release builds run on GitHub Actions).
 - Currency **MAD (dirham)**, formats `09/12/2026`, `12 500,00 DH`. Time = the PC's local time (Morocco).
 - Interface and invoices in **Arabic, French and English** (see §9).
 - **Moroccan tax rules (owner to confirm with the shop's accountant):**
@@ -55,9 +55,9 @@ Success = the owner records a sale and prints the invoice in about a minute, and
 
 | Option | Trade-off | Verdict |
 |---|---|---|
-| **1. Electron** (web UI + Node, Windows installer) | ~100 MB install; same tech as the owner's Mizan; Windows build from the Mac; easy Excel + PDF | **Chosen by the owner** |
-| 2. Tauri | ~10 MB, lighter; Windows build from a Mac is awkward | Rejected |
-| 3. C# / .NET | Most Windows-native; can't be run/tested from the Mac | Rejected |
+| **1. Electron** (web UI + Node, Windows installer) | ~100 MB install; mature tooling; Windows installer buildable in CI; easy Excel + PDF | **Chosen by the owner** |
+| 2. Tauri | ~10 MB, lighter; cross-platform Windows builds are awkward | Rejected |
+| 3. C# / .NET | Most Windows-native; can only be built and tested on Windows | Rejected |
 
 ## 5. Decided by the owner
 
@@ -137,11 +137,11 @@ HTML template printed to PDF by Electron. Contents per §3 (art. 145 mentions), 
 ## 7. Technical choices (builder's calls, marked as such)
 
 - Electron + TypeScript, React + Vite UI. *(my call)*
-- SQLite via **sql.js** (WebAssembly) — no native module, so the Windows build works cleanly from a Mac. *(my call)*
+- SQLite via **sql.js** (WebAssembly) — no native module, so the Windows build works cleanly from any OS. *(my call)*
 - **ExcelJS** for .xlsx, **Chart.js** for charts, Electron `printToPDF` for invoices. *(my call)*
 - **electron-builder**, NSIS installer for Windows x64. *(my call)*
 - No code signing in v1: Windows SmartScreen shows "unknown publisher" on first install. *(my call)*
-- Private GitHub repo under the owner's account. *(my call)*
+- GitHub repository; Windows releases built and published by GitHub Actions, installed apps update themselves. *(my call)*
 
 ## 8. Left to the builder
 
