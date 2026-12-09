@@ -269,3 +269,83 @@ describe('stock by quantity and colour', () => {
     expect(reopened.stockGroups()[0].in_stock).toBe(1);
   });
 });
+
+describe('instalments, registration, best sellers', () => {
+  let s: Store;
+  const now = new Date(2026, 11, 9, 10, 0);
+  beforeEach(() => { s = new Store(SQL); s.now = () => now; });
+  const stock = () => s.addStock({ brand: 'Honda', model: 'C50', purchase_ttc: 1_200_000, colours: [{ colour: 'black', qty: 3 }, { colour: 'grey', qty: 2 }] });
+
+  it('sale on credit: deposit + cheques, must add up, overdue / week / bounced / paid', () => {
+    stock();
+    const unit = s.stockGroups()[0].available[0].id;
+    const line = [{ type: 'motorcycle' as const, item_id: unit, qty: 1, unit_ttc: 1_500_000 }];
+    expect(() => s.createSale({ customer: { name: 'A' }, payment_method: 'credit', lines: line })).toThrowError(/plan_required/);
+    expect(() => s.createSale({ customer: { name: 'A' }, payment_method: 'credit', lines: line,
+      plan: { deposit: { amount: 500_000, method: 'cash' }, instalments: [{ due_date: '2027-01-05', amount: 400_000, method: 'cheque' }] } })).toThrowError(/plan_mismatch/);
+    // nothing was written by the refused sale
+    expect(s.stockGroups()[0].in_stock).toBe(3);
+    const r = s.createSale({ customer: { name: 'Karim', phone: '0661' }, payment_method: 'credit', lines: line, plan: {
+      deposit: { amount: 500_000, method: 'cash' },
+      instalments: [
+        { due_date: '2026-12-05', amount: 250_000, method: 'cheque', cheque_no: '1001', bank: 'CIH' },  // overdue
+        { due_date: '2026-12-12', amount: 250_000, method: 'cheque', cheque_no: '1002', bank: 'CIH' },  // this week
+        { due_date: '2027-01-05', amount: 500_000, method: 'cheque', cheque_no: '1003', bank: 'CIH' },
+      ] } });
+    let rec = s.receivables(now);
+    expect(rec.open).toEqual({ n: 3, amount: 1_000_000 });
+    expect(rec.overdue).toEqual({ n: 1, amount: 250_000 });
+    expect(rec.week).toEqual({ n: 1, amount: 250_000 });
+    expect(s.listSales()[0].remaining).toBe(1_000_000);
+    const inv = s.getInvoice(r.invoiceId).data;
+    expect(inv.schedule.deposit.amount).toBe(500_000);
+    expect(inv.schedule.instalments.length).toBe(3);
+
+    const [p1, p2] = s.listPayments({ view: 'open' }, now);
+    s.updatePayment(p1.id, { status: 'bounced' });
+    expect(s.receivables(now).bounced.n).toBe(1);
+    s.updatePayment(p1.id, { status: 'paid', paid_method: 'cash' });
+    s.updatePayment(p2.id, { status: 'paid' });
+    rec = s.receivables(now);
+    expect(rec.open.amount).toBe(500_000);
+    expect(rec.overdue.n).toBe(0);
+    expect(s.listPayments({ view: 'paid' }, now).length).toBe(2);
+    // cancelling the sale cancels what was still due
+    s.cancelSale(r.saleId, 'retour');
+    expect(s.receivables(now).open.n).toBe(0);
+  });
+
+  it('registration follow-up for sold motorcycles', () => {
+    stock();
+    const unit = s.stockGroups()[0].available[0].id;
+    s.createSale({ customer: { name: 'A', cin: 'BE123' }, payment_method: 'cash', lines: [{ type: 'motorcycle', item_id: unit, qty: 1, unit_ttc: 1_500_000, vin: 'CH1' }] });
+    let regs = s.listRegistrations({ status: 'open' });
+    expect(regs.length).toBe(1);
+    expect(regs[0].reg_status).toBe('to_do');
+    s.updateRegistration(unit, { reg_status: 'submitted' });
+    expect(s.listRegistrations()[0].reg_submitted).toBe('2026-12-09');
+    s.updateRegistration(unit, { reg_status: 'done', plate: '12345-A-6' });
+    regs = s.listRegistrations({ status: 'open' });
+    expect(regs.length).toBe(0);
+    const cert = s.saleCertificate(unit);
+    expect(cert.bike.plate).toBe('12345-A-6');
+    expect(cert.customer!.cin).toBe('BE123');
+    expect(() => s.updateRegistration(s.stockGroups()[0].available[0].id, { reg_status: 'done' })).toThrowError(/not_found/);
+  });
+
+  it('best sellers ranking by model and colour, cancelled sales excluded', () => {
+    stock();
+    s.addStock({ brand: 'SYM', model: 'Jet', purchase_ttc: 1_000_000, colours: [{ colour: 'red', qty: 2 }] });
+    const sell = (key: string) => {
+      const g = s.stockGroups().find((x) => x.key === key)!;
+      return s.createSale({ customer: { name: 'X' }, payment_method: 'cash', lines: [{ type: 'motorcycle', item_id: g.available[0].id, qty: 1, unit_ttc: 1_500_000 }] });
+    };
+    sell('honda|c50|black'); sell('honda|c50|black'); sell('honda|c50|grey'); const c = sell('sym|jet|red');
+    s.cancelSale(c.saleId, 'x');
+    const b = s.bestSellers();
+    expect(b.totalBikes).toBe(3);
+    expect(b.ranking.map((r) => [r.model, r.n])).toEqual([['Honda C50', 3]]);
+    expect(b.ranking[0].colours).toEqual([{ colour: 'black', n: 2 }, { colour: 'grey', n: 1 }]);
+    expect(b.ranking[0].share).toBe(1);
+  });
+});

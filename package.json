@@ -1,8 +1,8 @@
 {
   "name": "moto-shop-manager",
   "productName": "Moto Shop Manager",
-  "version": "1.3.0",
-  "description": "Gestion de magasin de motos \u2014 stock, ventes, factures, charges, statistiques",
+  "version": "1.4.0",
+  "description": "Gestion de magasin de motos — stock, ventes, factures, charges, statistiques",
   "author": "Youssef",
   "private": true,
   "main": "dist-electron/main.js",

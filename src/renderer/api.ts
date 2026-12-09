@@ -1,4 +1,5 @@
 import { t, type Lang } from '../core/i18n';
+import { formatMoney } from '../core/calc';
 
 declare global {
   interface Window { api: { call: (method: string, ...args: unknown[]) => Promise<{ ok: boolean; result?: any; code?: string; params?: any }>; onUpdate?: (cb: (s: any) => void) => void } }
@@ -22,6 +23,7 @@ export function errorText(lang: Lang, e: unknown): string {
   if (e instanceof ApiError) {
     const params = { ...e.params };
     if (typeof params.field === 'string') params.field = t(lang, FIELD_KEYS[params.field] || params.field);
+    for (const k of ['plan', 'total']) if (typeof params[k] === 'number') params[k] = formatMoney(params[k] as number);
     const key = `err_${e.code}`;
     const s = t(lang, key, params);
     return s === key ? t(lang, 'err_unknown', { message: e.code }) : s;

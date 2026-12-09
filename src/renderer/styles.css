@@ -108,7 +108,7 @@ table.t tr.click:hover td { background: #f7f8fc; }
 table.t tr.dim td { color: var(--ink-3); }
 table.t tfoot td { font-weight: 600; border-top: 1px solid var(--line); border-bottom: 0; background: #fafbfd; }
 .t-wrap { overflow: auto; border-radius: var(--r-md); }
-.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--line-2); color: var(--ink-2); }
+.pill { white-space: nowrap; display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--line-2); color: var(--ink-2); }
 .pill.in_stock, .pill.validated { background: var(--gain-soft); color: var(--gain); }
 .pill.reserved, .pill.low { background: var(--amber-soft); color: var(--amber); }
 .pill.sold { background: var(--majorelle-soft); color: var(--majorelle); }
@@ -204,3 +204,27 @@ table.t tfoot td { font-weight: 600; border-top: 1px solid var(--line); border-b
 
 .banner.update { display: flex; align-items: center; gap: 12px; background: var(--majorelle-soft); color: var(--night); }
 .banner.update span { flex: 1; }
+
+/* ---------- instalments / registration / best sellers ---------- */
+.pill.ps-pending { background: var(--amber-soft); color: var(--amber); }
+.pill.ps-paid { background: var(--gain-soft); color: var(--gain); }
+.pill.ps-bounced, .pill.ps-cancelled { background: var(--loss-soft); color: var(--loss); }
+button.meter.kpi { text-align: start; cursor: pointer; font: inherit; color: inherit; }
+button.meter.kpi:hover { border-color: #b9c1d0; }
+.kpi-n { font-size: 22px; font-weight: 600; margin: 8px 0 2px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--majorelle); cursor: pointer; text-align: start; font: inherit; }
+select.reg-done { color: var(--gain); font-weight: 600; }
+select.reg-to_do { color: var(--amber); }
+.champion { padding: 18px 20px; background: var(--night); color: #e8ebf7; border-color: var(--night); }
+.champion .champ-l { color: #9aa3cc; font-size: 13px; }
+.champion .champ-model { font-size: 30px; font-weight: 700; color: #fff; margin: 4px 0; }
+.champion .champ-n { font-size: 15px; }
+.champion .champ-colours { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+.champion .kv > :nth-child(even) { color: #fff; }
+.champion .gain { color: #7ddca4; }
+.bar-wrap { flex: 1; height: 10px; background: var(--line-2); border-radius: 5px; overflow: hidden; display: block; min-width: 60px; }
+.bar { display: block; height: 100%; background: var(--majorelle); border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(20, 26, 48, .18); }
+.list li .bar-wrap { margin: 0 10px; align-self: center; }
+.rank { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--line-2); font-weight: 600; font-size: 13px; }
+.rank.r1 { background: var(--night); color: #fff; }
+.rank.r2, .rank.r3 { background: var(--majorelle-soft); color: var(--majorelle); }

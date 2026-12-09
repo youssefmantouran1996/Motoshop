@@ -5,7 +5,7 @@ import type { Settings } from '../core/store';
 import { errorText } from './api';
 
 // ---------------- app context ----------------
-export type Page = 'dashboard' | 'motorcycles' | 'parts' | 'newSale' | 'sales' | 'invoices' | 'charges' | 'settings';
+export type Page = 'dashboard' | 'motorcycles' | 'parts' | 'newSale' | 'sales' | 'payments' | 'registrations' | 'bestSellers' | 'invoices' | 'charges' | 'settings';
 
 export interface Ctx {
   lang: Lang;

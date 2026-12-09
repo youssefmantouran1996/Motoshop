@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDateTime } from '../../core/calc';
+import { formatDate, formatDateTime } from '../../core/calc';
 import { tCat } from '../../core/i18n';
 import { call } from '../api';
 import { Empty, Field, Modal, Money, PeriodFilter, useApp, useLoad, usePeriod } from '../ui';
@@ -41,7 +41,8 @@ export function Sales() {
                   <td className="num"><Money c={s.total_ht} /></td>
                   <td className="num"><Money c={s.cost_ht} /></td>
                   <td className="num">{s.status === 'validated' ? <Money c={s.profit_ht} signed /> : '—'}</td>
-                  <td><span className={`pill ${s.status}`}>{t(`st_${s.status}`)}</span>{s.credit_number && <span className="small muted"> {s.credit_number}</span>}</td>
+                  <td><span className={`pill ${s.status}`}>{t(`st_${s.status}`)}</span>{s.credit_number && <span className="small muted"> {s.credit_number}</span>}
+                    {s.status === 'validated' && s.remaining > 0 && <div className={`small ${s.bounced ? 'loss' : 'muted'}`}>{t('remaining')} <Money c={s.remaining} /></div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -98,6 +99,21 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
         <tfoot><tr><td colSpan={hasDiscount ? 4 : 3}>{t('total')}</td><td className="num"><Money c={s.total_ttc} /></td><td className="num"><Money c={s.total_ht} /></td>
           <td className="num"><Money c={s.cost_ht} /></td><td className="num"><Money c={s.profit_ht} signed /></td></tr></tfoot>
       </table>
+      {s.payments?.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div className="row" style={{ marginBottom: 6 }}><b>{t('planTitle')}</b><span style={{ flex: 1 }} />
+            {s.remaining > 0 && <span>{t('remaining')} : <b><Money c={s.remaining} /></b></span>}</div>
+          <table className="t"><tbody>{s.payments.map((p: any) => (
+            <tr key={p.id}>
+              <td>{p.kind === 'deposit' ? t('deposit') : t('instalmentN', { n: p.seq, t: s.payments.filter((x: any) => x.kind === 'instalment').length })}</td>
+              <td className="nw">{formatDate(p.due_date)}</td>
+              <td>{tCat(lang, 'pm', p.method)} {p.cheque_no && <span className="small muted" dir="ltr">{p.cheque_no}</span>} {p.bank && <span className="small muted">{p.bank}</span>}</td>
+              <td className="num"><Money c={p.amount} /></td>
+              <td><span className={`pill ps-${p.status}`}>{t(`ps_${p.status}`)}</span>{p.paid_date && p.kind !== 'deposit' && <span className="small muted"> {formatDate(p.paid_date)}</span>}</td>
+            </tr>
+          ))}</tbody></table>
+        </div>
+      )}
       {s.status === 'cancelled' && <div className="banner loss" style={{ marginTop: 12 }}>{t('st_cancelled')} — {formatDateTime(s.cancelled_at)} — {s.cancel_reason} ({t('creditNote')} {s.credit_number})</div>}
       <div style={{ marginTop: 16, display: 'grid', gap: 10 }}>
         <div><div className="muted small" style={{ marginBottom: 4 }}>{t('invoice')} {s.invoice_number}</div><PrintInvoice invoiceId={s.invoice_id} /></div>

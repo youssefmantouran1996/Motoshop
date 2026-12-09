@@ -90,8 +90,22 @@ export function Dashboard() {
         </section>
 
         <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+          {d.receivables.open.n > 0 && (
+            <section className="panel">
+              <h2>{t('toCollect')}<span style={{ flex: 1 }} /><button className="btn small ghost" onClick={() => go('payments')}>{t('seeAll')}</button></h2>
+              <div className="kv">
+                <span>{t('toCollect')}</span><span><Money c={d.receivables.open.amount} /></span>
+                <button className="linkish" onClick={() => go('payments', { view: 'overdue' })}>{t('overdueLabel')} ({d.receivables.overdue.n})</button>
+                <span className={d.receivables.overdue.n ? 'loss' : ''}><Money c={d.receivables.overdue.amount} /></span>
+                <button className="linkish" onClick={() => go('payments', { view: 'due_week' })}>{t('next7')} ({d.receivables.week.n})</button>
+                <span><Money c={d.receivables.week.amount} /></span>
+                {d.receivables.bounced.n > 0 && <><button className="linkish" onClick={() => go('payments', { view: 'bounced' })}>{t('bouncedLabel')} ({d.receivables.bounced.n})</button>
+                  <span className="loss"><Money c={d.receivables.bounced.amount} /></span></>}
+              </div>
+            </section>
+          )}
           <section className="panel">
-            <h2>{t('topModels')}</h2>
+            <h2>{t('topModels')}<span style={{ flex: 1 }} /><button className="btn small ghost" onClick={() => go('bestSellers')}>{t('nav_bestSellers')}</button></h2>
             {d.topModels.length ? (
               <ul className="list">
                 {d.topModels.map((m: any) => <li key={m.model}><span>{m.model}</span><b className="num">{m.n}</b></li>)}

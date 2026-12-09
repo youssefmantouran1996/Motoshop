@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatMoney, toLocalDate } from '../../core/calc';
 import { LANGS, tCat, type Lang } from '../../core/i18n';
 import { ApiError, call } from '../api';
 import { Field, Modal, Money, MoneyInput, RateSelect, Swatch, useApp, useLoad } from '../ui';
@@ -21,6 +22,7 @@ export function NewSale() {
   }, [groups]);
   const [cust, setCust] = useState<any>({ name: '', phone: '', address: '', cin: '', ice: '' });
   const [payment, setPayment] = useState('cash');
+  const [plan, setPlan] = useState<PlanState>(() => emptyPlan());
   const [notes, setNotes] = useState('');
   const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +64,7 @@ export function NewSale() {
     setBusy(true);
     try {
       const r = await call('createSale', {
-        customer: cust, payment_method: payment, notes, allowNegativeStock,
+        customer: cust, payment_method: payment, notes, allowNegativeStock, plan: payment === 'credit' ? planPayload(plan) : undefined,
         lines: resolved.filter((l) => l.item_id).map(linePayload),
       });
       setDone(r);
@@ -76,6 +78,9 @@ export function NewSale() {
     } finally { setBusy(false); }
   };
 
+  const total = preview?.total_ttc ?? 0;
+  const planValid = payment !== 'credit' || (plan.rows.length > 0 && planTotal(plan) === total && plan.rows.every((r) => r.amount && r.due_date));
+  const needsRegInfo = resolved.some((l) => l.type === 'motorcycle' && l.item_id) && (!cust.cin?.trim() || resolved.some((l) => l.type === 'motorcycle' && l.item_id && !l.vin));
   const pv = (i: number) => { const j = ready.findIndex((r) => r.key === lines[i].key); return j < 0 ? undefined : preview?.lines?.[j]; };
 
   return (
@@ -179,9 +184,11 @@ export function NewSale() {
               <span className="muted">{t('profitPreview')}</span><span><Money c={preview?.profit_ht ?? 0} signed /></span>
             </div>
             <div className="panel-b">
-              <button className="btn primary" style={{ width: '100%', height: 42, justifyContent: 'center' }} disabled={busy || !ready.length || !cust.name?.trim()} onClick={() => submit()}>{t('validateSale')}</button>
+              <button className="btn primary" style={{ width: '100%', height: 42, justifyContent: 'center' }} disabled={busy || !ready.length || !cust.name?.trim() || (payment === 'credit' && !planValid)} onClick={() => submit()}>{t('validateSale')}</button>
+              {needsRegInfo && <p className="small" style={{ color: 'var(--amber)', margin: '8px 0 0' }}>{t('regHint')}</p>}
             </div>
           </section>
+          {payment === 'credit' && <PlanEditor total={total} plan={plan} setPlan={setPlan} />}
         </div>
       </div>
       {done && <SaleDone number={done.number} invoiceId={done.invoiceId} onNew={() => go('newSale', { n: Date.now() })} onClose={() => go('sales')} />}
@@ -212,5 +219,88 @@ export function PrintInvoice({ invoiceId }: { invoiceId: number }) {
         try { const f = await call('printInvoice', invoiceId, lang); toast(`${t('pdfSaved')} — ${f}`); } catch (e) { fail(e); } finally { setBusy(false); }
       }}>{t('print')}</button>
     </div>
+  );
+}
+
+// ---------------- payment schedule (sale with instalments) ----------------
+interface PlanRow { due_date: string; amount: number | null; cheque_no: string; bank: string }
+interface PlanState { deposit: number | null; depositMethod: string; n: string; first: string; method: string; rows: PlanRow[]; edited: boolean }
+
+const addMonths = (iso: string, k: number) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const last = new Date(y, m - 1 + k + 1, 0).getDate();
+  return toLocalDate(new Date(y, m - 1 + k, Math.min(d, last)));
+};
+const emptyPlan = (): PlanState => ({ deposit: null, depositMethod: 'cash', n: '3', first: addMonths(toLocalDate(new Date()), 1), method: 'cheque', rows: [], edited: false });
+const planTotal = (p: PlanState) => (p.deposit || 0) + p.rows.reduce((a, r) => a + (r.amount || 0), 0);
+const planPayload = (p: PlanState) => ({
+  deposit: { amount: p.deposit || 0, method: p.depositMethod },
+  instalments: p.rows.map((r) => ({ due_date: r.due_date, amount: r.amount ?? 0, method: p.method, cheque_no: r.cheque_no, bank: r.bank })),
+});
+function splitRows(p: PlanState, total: number): PlanRow[] {
+  const n = Math.max(1, Math.min(60, Number(p.n) || 1));
+  const rest = total - (p.deposit || 0);
+  if (rest <= 0 || !p.first) return [];
+  const each = Math.floor(rest / n / 100) * 100; // whole dirhams; the last instalment takes the remainder
+  return Array.from({ length: n }, (_, k) => ({
+    due_date: addMonths(p.first, k), amount: k === n - 1 ? rest - each * (n - 1) : each,
+    cheque_no: p.rows[k]?.cheque_no || '', bank: p.rows[k]?.bank || p.rows[0]?.bank || '',
+  }));
+}
+
+function PlanEditor({ total, plan, setPlan }: { total: number; plan: PlanState; setPlan: (p: PlanState) => void }) {
+  const { t, lang } = useApp();
+  // recalculate automatically until the user edits a row by hand
+  useEffect(() => {
+    if (!plan.edited) setPlan({ ...plan, rows: splitRows(plan, total) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, plan.deposit, plan.n, plan.first, plan.edited]);
+  const sum = planTotal(plan);
+  const ok = plan.rows.length > 0 && sum === total;
+  const setRow = (k: number, patch: Partial<PlanRow>) => setPlan({ ...plan, edited: true, rows: plan.rows.map((r, j) => (j === k ? { ...r, ...patch } : r)) });
+  const methods = ['cheque', 'cash', 'transfer', 'card'];
+  return (
+    <section className="panel" style={{ gridColumn: '1 / -1' }}>
+      <h2>{t('planTitle')}</h2>
+      <div className="panel-b">
+        <p className="small muted" style={{ marginTop: 0 }}>{t('creditHint')}</p>
+        <div className="grid3" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+          <Field label={t('deposit')}><MoneyInput value={plan.deposit} onChange={(v) => setPlan({ ...plan, deposit: v })} /></Field>
+          <Field label={t('depositMethod')}>
+            <select className="in" value={plan.depositMethod} onChange={(e) => setPlan({ ...plan, depositMethod: e.target.value })}>
+              {['cash', 'card', 'transfer', 'cheque'].map((m) => <option key={m} value={m}>{tCat(lang, 'pm', m)}</option>)}
+            </select>
+          </Field>
+          <Field label={t('nInstalments')} hint={t('monthly')}><input className="in" type="number" min={1} max={60} value={plan.n} onChange={(e) => setPlan({ ...plan, n: e.target.value })} /></Field>
+          <Field label={t('firstDue')}><input className="in" type="date" value={plan.first} onChange={(e) => setPlan({ ...plan, first: e.target.value })} /></Field>
+          <Field label={t('instalmentMethod')}>
+            <select className="in" value={plan.method} onChange={(e) => setPlan({ ...plan, method: e.target.value })}>
+              {methods.map((m) => <option key={m} value={m}>{tCat(lang, 'pm', m)}</option>)}
+            </select>
+          </Field>
+        </div>
+        {plan.rows.length > 0 && (
+          <table className="t" style={{ marginTop: 12 }}>
+            <thead><tr><th>#</th><th>{t('dueDate')}</th><th className="num">{t('amountTtc')}</th>{plan.method === 'cheque' && <><th>{t('chequeNo')}</th><th>{t('bank')}</th></>}</tr></thead>
+            <tbody>{plan.rows.map((r, k) => (
+              <tr key={k}>
+                <td className="muted">{k + 1}</td>
+                <td><input className="in" type="date" style={{ height: 30 }} value={r.due_date} onChange={(e) => setRow(k, { due_date: e.target.value })} /></td>
+                <td style={{ width: 150 }}><MoneyInput value={r.amount} onChange={(v) => setRow(k, { amount: v })} /></td>
+                {plan.method === 'cheque' && <>
+                  <td><input className="in" dir="ltr" style={{ height: 30 }} value={r.cheque_no} onChange={(e) => setRow(k, { cheque_no: e.target.value })} /></td>
+                  <td><input className="in" style={{ height: 30 }} value={r.bank} onChange={(e) => setRow(k, { bank: e.target.value })} /></td>
+                </>}
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        <div className="row" style={{ marginTop: 10 }}>
+          <span className={ok ? 'gain' : 'loss'}>{t('planSum', { plan: formatMoney(sum), total: formatMoney(total) })}</span>
+          <span style={{ flex: 1 }} />
+          {plan.edited && <button className="btn small" onClick={() => setPlan({ ...plan, edited: false })}>{t('calcInstalments')}</button>}
+        </div>
+      </div>
+    </section>
   );
 }

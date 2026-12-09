@@ -7,7 +7,7 @@ import initSqlJs from 'sql.js';
 import { autoUpdater } from 'electron-updater';
 import { Store, AppError } from '../src/core/store';
 import { exportWorkbook, readBackup, type BackupContent } from '../src/core/excel';
-import { renderInvoiceHtml, renderInvoiceFooter } from '../src/core/invoice';
+import { renderInvoiceHtml, renderInvoiceFooter, renderSaleCertificate } from '../src/core/invoice';
 import { toLocalIso } from '../src/core/calc';
 import type { Lang } from '../src/core/i18n';
 
@@ -175,6 +175,30 @@ async function installUpdate() {
   return true;
 }
 
+async function htmlToPdf(html: string, file: string, footerTemplate?: string): Promise<void> {
+  const tmp = path.join(os.tmpdir(), `motoshop-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
+  fs.writeFileSync(tmp, html, 'utf8');
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  try {
+    await pw.loadFile(tmp);
+    const pdf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true,
+      ...(footerTemplate ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate } : {}) });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, pdf);
+  } finally {
+    pw.destroy();
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+async function printCertificate(motoId: number, lang: Lang): Promise<string> {
+  const d = store.saleCertificate(motoId);
+  const file = path.join(docsDir(), 'Attestations', String(d.sale_date).slice(0, 4), `Attestation_${d.invoice_number}_${motoId}_${lang}.pdf`);
+  await htmlToPdf(renderSaleCertificate(d, lang, fontCss()), file);
+  if (!process.env.MOTOSHOP_NO_OPEN) shell.openPath(file);
+  return file;
+}
+
 // ---------------- IPC ----------------
 type Handler = (...args: any[]) => any;
 const handlers: Record<string, Handler> = {
@@ -212,6 +236,13 @@ const handlers: Record<string, Handler> = {
   listSales: (range, status) => store.listSales(range, status),
   getSale: (id) => store.getSale(id),
   listInvoices: (y) => store.listInvoices(y),
+  listPayments: (f) => store.listPayments(f),
+  updatePayment: (id, u) => store.updatePayment(id, u),
+  receivables: () => store.receivables(),
+  listRegistrations: (f) => store.listRegistrations(f),
+  updateRegistration: (id, u) => store.updateRegistration(id, u),
+  printCertificate: (id, lang) => printCertificate(id, lang),
+  bestSellers: (range) => store.bestSellers(range),
   printInvoice: (id, lang) => printInvoice(id, lang),
   saveCharge: (c) => store.saveCharge(c),
   deleteCharge: (id) => store.deleteCharge(id),

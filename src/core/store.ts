@@ -5,7 +5,7 @@ import {
   type PeriodKey, type TaxScheme,
 } from './calc';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, date
 `;
 
 /** Tables in dependency order — used by Excel export/restore. */
-export const TABLES = ['lots', 'motorcycles', 'bike_costs', 'parts', 'stock_movements', 'customers', 'sales', 'sale_lines', 'invoices', 'charges', 'audit_log'] as const;
+export const TABLES = ['lots', 'motorcycles', 'bike_costs', 'parts', 'stock_movements', 'customers', 'sales', 'sale_lines', 'payments', 'invoices', 'charges', 'audit_log'] as const;
 export type TableName = (typeof TABLES)[number];
 
 export interface Settings {
@@ -117,7 +117,17 @@ export interface SaleIn {
   notes?: string;
   datetime?: string;
   allowNegativeStock?: boolean;
+  /** required when payment_method = 'credit': deposit paid now + instalments with due dates; must add up to the total */
+  plan?: PaymentPlanIn;
 }
+
+export interface InstalmentIn { due_date: string; amount: number; method: string; cheque_no?: string; bank?: string }
+export interface PaymentPlanIn {
+  deposit: { amount: number; method: string; cheque_no?: string; bank?: string };
+  instalments: InstalmentIn[];
+}
+export const PAYMENT_STATUSES = ['pending', 'paid', 'bounced', 'cancelled'] as const;
+export const REG_STATUSES = ['to_do', 'papers_given', 'submitted', 'done'] as const;
 
 type Row = Record<string, any>;
 
@@ -143,6 +153,12 @@ export class Store {
     const has = (t: string, c: string) => this.all(`PRAGMA table_info(${t})`).some((r) => r.name === c);
     if (!has('motorcycles', 'lot_id')) this.db.exec('ALTER TABLE motorcycles ADD COLUMN lot_id INTEGER');
     if (!has('bike_costs', 'lot_id')) this.db.exec('ALTER TABLE bike_costs ADD COLUMN lot_id INTEGER');
+    // v3: instalments (deposit + cheques / cash with due dates) and registration (carte grise) follow-up
+    this.db.exec(`CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id INTEGER NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, due_date TEXT,
+      amount INTEGER NOT NULL, method TEXT, cheque_no TEXT, bank TEXT, status TEXT NOT NULL DEFAULT 'pending', paid_date TEXT, paid_method TEXT,
+      notes TEXT, updated_at TEXT)`);
+    for (const c of ['reg_status', 'reg_submitted', 'reg_done', 'reg_notes']) if (!has('motorcycles', c)) this.db.exec(`ALTER TABLE motorcycles ADD COLUMN ${c} TEXT`);
   }
 
   // ---------------- low level ----------------
@@ -600,18 +616,19 @@ export class Store {
           total_ht, total_vat, cost_ht, profit_ht) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [saleId, l.type, l.item_id, l.description, l.qty, l.unit_ttc, l.discount_ttc, l.vat_rate, l.tax_scheme, l.total_ttc, l.total_ht, l.total_vat, l.cost_ht, l.profit_ht]);
         if (l.type === 'motorcycle') {
-          this.db.run("UPDATE motorcycles SET status='sold', updated_at=? WHERE id=?", [this.nowIso(), l.item_id]);
+          this.db.run("UPDATE motorcycles SET status='sold', reg_status='to_do', reg_submitted=NULL, reg_done=NULL, updated_at=? WHERE id=?", [this.nowIso(), l.item_id]);
         } else {
           this.db.run('UPDATE parts SET quantity=quantity-? WHERE id=?', [l.qty, l.item_id]);
           this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
             [l.item_id, dt, 'sale', -(l.qty as number), Math.round((l.cost_ht as number) / (l.qty as number)), `sale:${saleId}`, '']);
         }
       }
+      const schedule = input.payment_method === 'credit' ? this.insertPlan(saleId, dt, pv.total_ttc, input.plan) : null;
       const year = Number(dt.slice(0, 4));
       const { number, seq } = this.nextNumber('invoice', year);
       const customer = this.one('SELECT * FROM customers WHERE id=?', [customerId]);
       const data = {
-        ...this.snapshotShop(), number, type: 'invoice', date: dt, customer, payment_method: input.payment_method,
+        ...this.snapshotShop(), number, type: 'invoice', date: dt, customer, payment_method: input.payment_method, schedule,
         lines: pv.lines.map(({ item_status, stock, ...rest }) => rest),
         totals: { ht: pv.total_ht, vat: pv.total_vat, ttc: pv.total_ttc, byRate: this.vatByRate(pv.lines) },
       };
@@ -643,7 +660,7 @@ export class Store {
       const lines = this.all('SELECT * FROM sale_lines WHERE sale_id=?', [saleId]);
       const dt = this.nowIso();
       for (const l of lines) {
-        if (l.type === 'motorcycle') this.db.run("UPDATE motorcycles SET status='in_stock', updated_at=? WHERE id=?", [dt, l.item_id]);
+        if (l.type === 'motorcycle') this.db.run("UPDATE motorcycles SET status='in_stock', reg_status=NULL, reg_submitted=NULL, reg_done=NULL, updated_at=? WHERE id=?", [dt, l.item_id]);
         else {
           this.db.run('UPDATE parts SET quantity=quantity+? WHERE id=?', [l.qty, l.item_id]);
           this.run('INSERT INTO stock_movements (part_id, datetime, type, qty, unit_cost_ht, ref, reason) VALUES (?,?,?,?,?,?,?)',
@@ -665,6 +682,7 @@ export class Store {
       };
       const creditNoteId = this.run('INSERT INTO invoices (number, type, year, seq, sale_id, issue_datetime, data_json) VALUES (?,?,?,?,?,?,?)',
         [number, 'credit', year, seq, saleId, dt, JSON.stringify(data)]);
+      this.db.run("UPDATE payments SET status='cancelled', updated_at=? WHERE sale_id=? AND status IN ('pending','bounced')", [dt, saleId]);
       this.db.run("UPDATE sales SET status='cancelled', credit_note_id=?, cancelled_at=?, cancel_reason=? WHERE id=?", [creditNoteId, dt, reason, saleId]);
       this.audit('sale_cancelled', { saleId, invoice: orig.number, creditNote: number, reason });
       return { creditNoteId, number };
@@ -679,6 +697,8 @@ export class Store {
     return this.all(`SELECT s.*, c.name AS customer_name, i.number AS invoice_number, cn.number AS credit_number,
       (SELECT SUM(profit_ht) FROM sale_lines WHERE sale_id=s.id) AS profit_ht,
       (SELECT SUM(cost_ht) FROM sale_lines WHERE sale_id=s.id) AS cost_ht,
+      (SELECT IFNULL(SUM(amount),0) FROM payments WHERE sale_id=s.id AND status IN ('pending','bounced')) AS remaining,
+      (SELECT COUNT(*) FROM payments WHERE sale_id=s.id AND status='bounced') AS bounced,
       (SELECT group_concat(description, ' + ') FROM sale_lines WHERE sale_id=s.id) AS summary
       FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN invoices i ON i.id=s.invoice_id LEFT JOIN invoices cn ON cn.id=s.credit_note_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.datetime DESC, s.id DESC`, p);
@@ -687,6 +707,7 @@ export class Store {
     const s = this.listSales().find((x) => x.id === id);
     if (!s) throw new AppError('not_found');
     s.lines = this.all('SELECT * FROM sale_lines WHERE sale_id=?', [id]);
+    s.payments = this.all('SELECT * FROM payments WHERE sale_id=? ORDER BY seq, id', [id]);
     s.customer = this.one('SELECT * FROM customers WHERE id=?', [s.customer_id]);
     return s;
   }
@@ -758,9 +779,149 @@ export class Store {
     const lowParts = this.all('SELECT id, name, reference, quantity, min_qty FROM parts WHERE quantity <= min_qty ORDER BY quantity LIMIT 10');
     const partsValue = this.one('SELECT IFNULL(SUM(MAX(quantity,0) * avg_cost_ht),0) AS v FROM parts')!.v as number;
     return {
-      periods, months, topModels, lowParts,
+      periods, months, topModels, lowParts, receivables: this.receivables(now),
       stock: { bikes: stockBikes.length, bikesValueHt: stockBikes.reduce((s, b) => s + b.cost_price_ht, 0), partsValueHt: partsValue },
     };
+  }
+
+  // ---------------- instalments ----------------
+  private insertPlan(saleId: number, dt: string, total: number, plan?: PaymentPlanIn) {
+    if (!plan) throw new AppError('plan_required');
+    const dep = plan.deposit || { amount: 0, method: 'cash' };
+    if (!Number.isInteger(dep.amount) || dep.amount < 0) throw new AppError('invalid_amount');
+    if (!plan.instalments?.length) throw new AppError('plan_required');
+    for (const i of plan.instalments) {
+      if (!i.due_date || !/^\d{4}-\d{2}-\d{2}$/.test(i.due_date)) throw new AppError('required', { field: 'date' });
+      if (!Number.isInteger(i.amount) || i.amount <= 0) throw new AppError('invalid_amount');
+    }
+    const sum = dep.amount + plan.instalments.reduce((a, i) => a + i.amount, 0);
+    if (sum !== total) throw new AppError('plan_mismatch', { plan: sum, total });
+    const now = this.nowIso();
+    const date = dt.slice(0, 10);
+    if (dep.amount > 0) {
+      this.run(`INSERT INTO payments (sale_id, kind, seq, due_date, amount, method, cheque_no, bank, status, paid_date, paid_method, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [saleId, 'deposit', 0, date, dep.amount, dep.method, dep.cheque_no || '', dep.bank || '', 'paid', date, dep.method, now]);
+    }
+    plan.instalments.forEach((i, k) => this.run(`INSERT INTO payments (sale_id, kind, seq, due_date, amount, method, cheque_no, bank, status, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, [saleId, 'instalment', k + 1, i.due_date, i.amount, i.method, i.cheque_no || '', i.bank || '', 'pending', now]));
+    return {
+      deposit: dep.amount > 0 ? { amount: dep.amount, method: dep.method } : null,
+      instalments: plan.instalments.map((i, k) => ({ n: k + 1, due_date: i.due_date, amount: i.amount, method: i.method, cheque_no: i.cheque_no || '', bank: i.bank || '' })),
+    };
+  }
+
+  /** filter: open = pending + bounced, overdue = open and due before today, due_week = open and due in the next 7 days */
+  listPayments(filter: { view?: 'open' | 'overdue' | 'due_week' | 'paid' | 'bounced' | 'all'; q?: string } = {}, now = this.now()): Row[] {
+    const today = toLocalDate(now);
+    const in7 = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+    const where = ["p.kind='instalment'", "s.status='validated'"];
+    const params: any[] = [];
+    switch (filter.view || 'open') {
+      case 'open': where.push("p.status IN ('pending','bounced')"); break;
+      case 'overdue': where.push("p.status IN ('pending','bounced') AND p.due_date < ?"); params.push(today); break;
+      case 'due_week': where.push("p.status='pending' AND p.due_date >= ? AND p.due_date <= ?"); params.push(today, in7); break;
+      case 'paid': where.push("p.status='paid'"); break;
+      case 'bounced': where.push("p.status='bounced'"); break;
+      case 'all': break;
+    }
+    if (filter.q) { where.push("(c.name || ' ' || IFNULL(c.phone,'') || ' ' || IFNULL(p.cheque_no,'') || ' ' || IFNULL(i.number,'')) LIKE ?"); params.push(`%${filter.q}%`); }
+    return this.all(`SELECT p.*, c.name AS customer_name, c.phone AS customer_phone, i.number AS invoice_number, s.datetime AS sale_datetime,
+        (SELECT COUNT(*) FROM payments x WHERE x.sale_id=p.sale_id AND x.kind='instalment') AS n_total
+      FROM payments p JOIN sales s ON s.id=p.sale_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN invoices i ON i.id=s.invoice_id
+      WHERE ${where.join(' AND ')} ORDER BY ${filter.view === 'paid' ? 'p.paid_date DESC' : 'p.due_date ASC'}, p.id`, params)
+      .map((r) => ({ ...r, overdue: (r.status === 'pending' || r.status === 'bounced') && r.due_date < today }));
+  }
+
+  updatePayment(id: number, u: { status?: 'pending' | 'paid' | 'bounced'; paid_date?: string; paid_method?: string; due_date?: string;
+    cheque_no?: string; bank?: string; method?: string; notes?: string }) {
+    this.tx(() => {
+      const p = this.one('SELECT p.*, s.status AS sale_status FROM payments p JOIN sales s ON s.id=p.sale_id WHERE p.id=?', [id]);
+      if (!p) throw new AppError('not_found');
+      if (p.sale_status !== 'validated' || p.status === 'cancelled') throw new AppError('already_cancelled');
+      const next = { ...p, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
+      if (u.status === 'paid') {
+        next.paid_date = u.paid_date || toLocalDate(this.now());
+        next.paid_method = u.paid_method || p.method;
+      } else if (u.status) { next.paid_date = null; next.paid_method = null; }
+      this.db.run('UPDATE payments SET status=?, paid_date=?, paid_method=?, due_date=?, cheque_no=?, bank=?, method=?, notes=?, updated_at=? WHERE id=?',
+        [next.status, next.paid_date, next.paid_method, next.due_date, next.cheque_no || '', next.bank || '', next.method, next.notes || '', this.nowIso(), id]);
+      if (u.status && u.status !== p.status) this.audit(`payment_${u.status}`, { id, sale_id: p.sale_id, amount: p.amount });
+    });
+  }
+
+  receivables(now = this.now()) {
+    const today = toLocalDate(now);
+    const in7 = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+    const q = (cond: string, params: any[]) => this.one(`SELECT COUNT(*) AS n, IFNULL(SUM(p.amount),0) AS amount FROM payments p JOIN sales s ON s.id=p.sale_id
+      WHERE s.status='validated' AND p.kind='instalment' AND ${cond}`, params)!;
+    return {
+      open: q("p.status IN ('pending','bounced')", []),
+      overdue: q("p.status IN ('pending','bounced') AND p.due_date < ?", [today]),
+      week: q("p.status='pending' AND p.due_date >= ? AND p.due_date <= ?", [today, in7]),
+      bounced: q("p.status='bounced'", []),
+    } as Record<'open' | 'overdue' | 'week' | 'bounced', { n: number; amount: number }>;
+  }
+
+  // ---------------- registration (carte grise) ----------------
+  listRegistrations(filter: { status?: string; q?: string } = {}): Row[] {
+    const where = ["l.type='motorcycle'", "s.status='validated'"];
+    const params: any[] = [];
+    if (filter.status === 'open') where.push("IFNULL(m.reg_status,'to_do') <> 'done'");
+    else if (filter.status) { where.push("IFNULL(m.reg_status,'to_do') = ?"); params.push(filter.status); }
+    if (filter.q) { where.push("(c.name || ' ' || IFNULL(c.cin,'') || ' ' || IFNULL(m.vin,'') || ' ' || IFNULL(m.plate,'') || ' ' || m.model) LIKE ?"); params.push(`%${filter.q}%`); }
+    return this.all(`SELECT m.id, m.brand, m.model, m.year, m.colour, m.cc, m.vin, m.plate, IFNULL(m.reg_status,'to_do') AS reg_status, m.reg_submitted, m.reg_done, m.reg_notes,
+        s.id AS sale_id, s.datetime AS sale_datetime, c.name AS customer_name, c.cin AS customer_cin, c.phone AS customer_phone, i.number AS invoice_number, l.total_ttc
+      FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN motorcycles m ON m.id=l.item_id LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN invoices i ON i.id=s.invoice_id
+      WHERE ${where.join(' AND ')} ORDER BY s.datetime DESC, m.id`, params);
+  }
+  updateRegistration(motoId: number, u: { reg_status?: string; plate?: string; reg_submitted?: string | null; reg_done?: string | null; reg_notes?: string }) {
+    if (u.reg_status && !(REG_STATUSES as readonly string[]).includes(u.reg_status)) throw new AppError('invalid_status');
+    this.tx(() => {
+      const m = this.one('SELECT * FROM motorcycles WHERE id=?', [motoId]);
+      if (!m || m.status !== 'sold') throw new AppError('not_found');
+      const next = { ...m, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
+      const today = toLocalDate(this.now());
+      if (u.reg_status === 'submitted' && !next.reg_submitted) next.reg_submitted = today;
+      if (u.reg_status === 'done' && !next.reg_done) next.reg_done = today;
+      if (u.reg_status && u.reg_status !== 'done' && u.reg_done === undefined) next.reg_done = null;
+      this.db.run('UPDATE motorcycles SET reg_status=?, plate=?, reg_submitted=?, reg_done=?, reg_notes=?, updated_at=? WHERE id=?',
+        [next.reg_status || 'to_do', next.plate || '', next.reg_submitted || null, next.reg_done || null, next.reg_notes || '', this.nowIso(), motoId]);
+    });
+  }
+  /** Everything printed on the sale certificate of one sold motorcycle. */
+  saleCertificate(motoId: number) {
+    const r = this.listRegistrations().find((x) => x.id === motoId);
+    if (!r) throw new AppError('not_found');
+    const sale = this.one('SELECT * FROM sales WHERE id=?', [r.sale_id])!;
+    const customer = this.one('SELECT * FROM customers WHERE id=?', [sale.customer_id]);
+    return { shop: this.getSettings().shop, customer, bike: r, sale_date: sale.datetime, invoice_number: r.invoice_number, price_ttc: r.total_ttc };
+  }
+
+  // ---------------- best sellers ----------------
+  bestSellers(range?: [string, string]) {
+    const where = ["s.status='validated'"];
+    const params: any[] = [];
+    if (range) { where.push('s.datetime >= ? AND s.datetime < ?'); params.push(...range); }
+    const bikeRows = this.all(`SELECT TRIM(IFNULL(m.brand,'') || ' ' || IFNULL(m.model, l.description)) AS model, IFNULL(m.colour,'') AS colour,
+        COUNT(*) AS n, SUM(l.total_ttc) AS revenue_ttc, SUM(l.profit_ht) AS profit_ht
+      FROM sale_lines l JOIN sales s ON s.id=l.sale_id LEFT JOIN motorcycles m ON m.id=l.item_id
+      WHERE l.type='motorcycle' AND ${where.join(' AND ')} GROUP BY 1, 2`, params);
+    const models = new Map<string, Row>();
+    for (const r of bikeRows) {
+      const g = models.get(r.model) || { model: r.model, n: 0, revenue_ttc: 0, profit_ht: 0, colours: [] as Row[] };
+      g.n += r.n; g.revenue_ttc += r.revenue_ttc; g.profit_ht += r.profit_ht;
+      g.colours.push({ colour: r.colour, n: r.n });
+      models.set(r.model, g);
+    }
+    const totalBikes = bikeRows.reduce((a, r) => a + r.n, 0);
+    const ranking = [...models.values()]
+      .map((g): Row => ({ ...g, avg_ttc: Math.round(g.revenue_ttc / g.n), share: totalBikes ? g.n / totalBikes : 0, colours: g.colours.sort((a: Row, b: Row) => b.n - a.n) }))
+      .sort((a, b) => b.n - a.n || b.profit_ht - a.profit_ht);
+    const colours = Object.entries(bikeRows.reduce((acc: Record<string, number>, r) => { acc[r.colour] = (acc[r.colour] || 0) + r.n; return acc; }, {}))
+      .map(([colour, n]) => ({ colour, n })).sort((a, b) => b.n - a.n);
+    const parts = this.all(`SELECT l.description AS name, SUM(l.qty) AS qty, SUM(l.total_ttc) AS revenue_ttc, SUM(l.profit_ht) AS profit_ht
+      FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE l.type='part' AND ${where.join(' AND ')} GROUP BY l.description ORDER BY qty DESC, profit_ht DESC LIMIT 20`, params);
+    return { totalBikes, ranking, colours, parts };
   }
 
   // ---------------- restore support ----------------

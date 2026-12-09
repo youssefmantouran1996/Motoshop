@@ -349,6 +349,84 @@ const D = {
     'The app checks for updates at start and every 4 hours, and installs them when closed. An Excel backup is made first.',
   ],
 
+  // ---- instalments
+  nav_payments: ['Échéances', 'الأقساط', 'Instalments'],
+  planTitle: ['Échéancier', 'جدول الأقساط', 'Payment schedule'],
+  deposit: ['Acompte versé', 'التسبيق المدفوع', 'Deposit paid'],
+  depositMethod: ["Mode de l'acompte", 'طريقة أداء التسبيق', 'Deposit paid by'],
+  nInstalments: ["Nombre d'échéances", 'عدد الأقساط', 'Number of instalments'],
+  firstDue: ['Première échéance', 'تاريخ أول قسط', 'First due date'],
+  instalmentMethod: ['Payées par', 'تؤدى بـ', 'Paid by'],
+  calcInstalments: ['Calculer les échéances', 'حساب الأقساط', 'Calculate instalments'],
+  monthly: ['une par mois', 'قسط كل شهر', 'one per month'],
+  dueDate: ['Échéance', 'تاريخ الاستحقاق', 'Due date'],
+  chequeNo: ['N° de chèque', 'رقم الشيك', 'Cheque no.'],
+  bank: ['Banque', 'البنك', 'Bank'],
+  planSum: ['Acompte + échéances : {plan} / total de la vente : {total}', 'التسبيق + الأقساط: {plan} / مجموع البيع: {total}', 'Deposit + instalments: {plan} / sale total: {total}'],
+  remaining: ['Reste à payer', 'المتبقي للأداء', 'Still to pay'],
+  instalmentN: ['Échéance {n}/{t}', 'القسط {n}/{t}', 'Instalment {n}/{t}'],
+  ps_pending: ['À encaisser', 'للتحصيل', 'To collect'],
+  ps_paid: ['Encaissé', 'تم التحصيل', 'Collected'],
+  ps_bounced: ['Impayé', 'غير مؤدى', 'Unpaid'],
+  ps_cancelled: ['Annulé', 'ملغى', 'Cancelled'],
+  pv_open: ['À encaisser', 'للتحصيل', 'To collect'],
+  pv_overdue: ['En retard', 'متأخرة', 'Overdue'],
+  pv_due_week: ['Dans les 7 jours', 'خلال 7 أيام', 'Next 7 days'],
+  pv_paid: ['Encaissés', 'محصلة', 'Collected'],
+  pv_bounced: ['Impayés', 'غير مؤداة', 'Unpaid'],
+  pv_all: ['Tous', 'الكل', 'All'],
+  markPaid: ['Encaisser', 'تحصيل', 'Collect'],
+  markBounced: ['Impayé', 'غير مؤدى', 'Unpaid'],
+  markPending: ['Remettre à encaisser', 'إرجاع للتحصيل', 'Back to "to collect"'],
+  collectTitle: ['Encaisser {amount}', 'تحصيل {amount}', 'Collect {amount}'],
+  paidOn: ['Encaissé le', 'حُصِّل بتاريخ', 'Collected on'],
+  bouncedConfirm: ['Marquer ce paiement comme impayé (chèque rejeté) ? Il reste dû.', 'تسجيل هذا الأداء كغير مؤدى (شيك مرفوض)؟ يبقى المبلغ مستحقاً.', 'Mark this payment as unpaid (cheque rejected)? It stays owed.'],
+  daysLate: ['{n} j de retard', 'متأخر {n} يوم', '{n} days late'],
+  toCollect: ['À encaisser', 'للتحصيل', 'To collect'],
+  overdueLabel: ['En retard', 'متأخرة', 'Overdue'],
+  next7: ['Dans les 7 jours', 'خلال 7 أيام', 'Next 7 days'],
+  bouncedLabel: ['Impayés', 'غير مؤداة', 'Unpaid'],
+  seeAll: ['Voir les échéances', 'عرض الأقساط', 'See instalments'],
+  creditHint: ['Vente avec facilités : saisissez l’acompte et les échéances.', 'بيع بالتسهيلات: أدخل التسبيق والأقساط.', 'Sale with instalments: enter the deposit and the instalments.'],
+  err_plan_required: ["Ajoutez l'échéancier (acompte + échéances)", 'أضف جدول الأقساط (التسبيق + الأقساط)', 'Add the payment schedule (deposit + instalments)'],
+  err_plan_mismatch: ["Le total de l'échéancier ({plan}) doit être égal au total de la vente ({total})", 'يجب أن يساوي مجموع الأقساط ({plan}) مجموع البيع ({total})', 'The schedule total ({plan}) must equal the sale total ({total})'],
+  err_invalid_status: ['Statut invalide', 'حالة غير صالحة', 'Invalid status'],
+
+  // ---- registration
+  nav_registrations: ['Immatriculations', 'التسجيلات', 'Registrations'],
+  rs_to_do: ['À faire', 'للإنجاز', 'To do'],
+  rs_papers_given: ['Papiers remis au client', 'تم تسليم الوثائق للزبون', 'Papers given to customer'],
+  rs_submitted: ['Dossier déposé', 'تم إيداع الملف', 'File submitted'],
+  rs_done: ['Immatriculée', 'تم التسجيل', 'Registered'],
+  rs_open: ['Pas encore immatriculées', 'غير مسجلة بعد', 'Not registered yet'],
+  plateNo: ["N° d'immatriculation", 'رقم التسجيل', 'Registration number'],
+  submittedOn: ['Déposé le', 'أودع بتاريخ', 'Submitted on'],
+  doneOn: ['Immatriculée le', 'سجلت بتاريخ', 'Registered on'],
+  certLanguage: ["Langue de l'attestation", 'لغة الشهادة', 'Certificate language'],
+  printCertificate: ['Attestation de vente', 'شهادة البيع', 'Sale certificate'],
+  regMissing: ['CIN ou n° de châssis manquant', 'رقم البطاقة الوطنية أو رقم الهيكل ناقص', 'ID card or chassis number missing'],
+  regHint: ["Le CIN du client et le n° de châssis sont nécessaires pour l'immatriculation.", 'رقم البطاقة الوطنية للزبون ورقم الهيكل ضروريان للتسجيل.', "The customer's ID card and the chassis number are needed for registration."],
+  cert_title: ['ATTESTATION DE VENTE', 'شهادة بيع', 'SALE CERTIFICATE'],
+  cert_intro: ['Nous soussignés, {shop}, attestons avoir vendu le véhicule désigné ci-dessous à :', 'نشهد نحن الموقعين أسفله، {shop}، أننا بعنا المركبة المبينة أدناه إلى:', 'We, the undersigned, {shop}, certify that we have sold the vehicle described below to:'],
+  cert_buyer: ['Acheteur', 'المشتري', 'Buyer'],
+  cert_vehicle: ['Véhicule', 'المركبة', 'Vehicle'],
+  cert_kind: ['Genre', 'النوع', 'Type'],
+  cert_motorcycle: ['Motocycle neuf', 'دراجة نارية جديدة', 'New motorcycle'],
+  cert_sale: ['Vente', 'البيع', 'Sale'],
+  cert_madeAt: ['Fait à {city}, le {date}', 'حرر في {city} بتاريخ {date}', 'Done at {city}, on {date}'],
+  cert_sellerSign: ['Signature et cachet du vendeur', 'توقيع وختم البائع', 'Seller signature and stamp'],
+  cert_buyerSign: ["Signature de l'acheteur", 'توقيع المشتري', 'Buyer signature'],
+
+  // ---- best sellers
+  nav_bestSellers: ['Meilleures ventes', 'الأكثر مبيعاً', 'Best sellers'],
+  bs_share: ['Part', 'الحصة', 'Share'],
+  bs_avg: ['Prix moyen TTC', 'متوسط الثمن', 'Average price'],
+  bs_colours: ['Couleurs vendues', 'الألوان المباعة', 'Colours sold'],
+  bs_byColour: ['Ventes par couleur', 'المبيعات حسب اللون', 'Sales by colour'],
+  bs_parts: ['Pièces & accessoires les plus vendus', 'القطع والإكسسوارات الأكثر مبيعاً', 'Best-selling parts & accessories'],
+  bs_top: ['N°1 de la période', 'الأول في هذه الفترة', 'No. 1 for the period'],
+  bs_units: ['{n} motos vendues', '{n} دراجة مباعة', '{n} motorcycles sold'],
+
   // ---- errors
   err_required: ['Champ obligatoire : {field}', 'حقل إلزامي: {field}', 'Required field: {field}'],
   err_invalid_amount: ['Montant invalide', 'مبلغ غير صالح', 'Invalid amount'],
@@ -427,7 +505,7 @@ export function t(lang: Lang, key: Key | string, params?: Record<string, unknown
 }
 
 /** Translate a stored category code; custom categories (typed by the user) are shown as-is. */
-export function tCat(lang: Lang, prefix: 'ch' | 'bc' | 'pc' | 'pm' | 'st' | 'mv' | 'cond' | 'scheme' | 'col', code: string): string {
+export function tCat(lang: Lang, prefix: 'ch' | 'bc' | 'pc' | 'pm' | 'st' | 'mv' | 'cond' | 'scheme' | 'col' | 'ps' | 'rs', code: string): string {
   const k = `${prefix}_${code}`;
   return k in D ? t(lang, k) : code;
 }

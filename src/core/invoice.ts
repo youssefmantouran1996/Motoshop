@@ -15,11 +15,11 @@ export function renderInvoiceHtml(data: any, lang: Lang, fontCss = ''): string {
   const vatOn = data.vatEnabled !== false;
   const hasMargin = vatOn && data.lines.some((l: any) => l.vat_hidden);
   const ids = [
-    shop.ice && `ICE : ${v(shop.ice)}`,
-    shop.if_ && `IF : ${v(shop.if_)}`,
-    shop.rc && `RC : ${v(shop.rc)}`,
-    shop.tp && `TP : ${v(shop.tp)}`,
-    shop.cnss && `CNSS : ${v(shop.cnss)}`,
+    shop.ice && `<bdi dir="ltr">ICE : ${esc(shop.ice)}</bdi>`,
+    shop.if_ && `<bdi dir="ltr">IF : ${esc(shop.if_)}</bdi>`,
+    shop.rc && `<bdi dir="ltr">RC : ${esc(shop.rc)}</bdi>`,
+    shop.tp && `<bdi dir="ltr">TP : ${esc(shop.tp)}</bdi>`,
+    shop.cnss && `<bdi dir="ltr">CNSS : ${esc(shop.cnss)}</bdi>`,
   ].filter(Boolean);
   const c = data.customer || {};
 
@@ -79,6 +79,8 @@ th.num { text-align: end; }
 .words b { display: block; }
 .note { margin-top: 10px; font-size: 9pt; color: #3a4048; }
 .nw { white-space: nowrap; }
+.sched { margin-top: 14px; max-width: 520px; }
+.sched td { padding: 4px 6px; }
 bdi { unicode-bidi: isolate; }
 </style></head><body>
 <div class="top">
@@ -119,6 +121,7 @@ bdi { unicode-bidi: isolate; }
   <tr class="grand"><td>${credit ? L('doc_totalCredit') : L('doc_totalTtc')}</td><td class="num">${m(data.totals.ttc)}</td></tr>
 </table></div>
 <div class="words">${credit ? L('doc_wordsCredit') : L('doc_words')}<b>${esc(amountInWords(data.totals.ttc, lang))}</b></div>
+${data.schedule && !credit ? renderSchedule(data.schedule, lang) : ''}
 ${hasMargin ? `<div class="note">* ${esc((data.marginMention || {})[lang] || '')}</div>` : ''}
 ${!vatOn ? `<div class="note">${L('doc_notVat')}</div>` : ''}
 ${data.paymentTerms ? `<div class="note">${v(data.paymentTerms)}</div>` : ''}
@@ -135,4 +138,58 @@ export function renderInvoiceFooter(data: any, lang: Lang): string {
   return `<div dir="${isRtl(lang) ? 'rtl' : 'ltr'}" style="width:100%;margin:0 14mm;font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:7.5px;color:#5b6270;border-top:1px solid #d5d9df;padding-top:4px;display:flex;gap:10px;">
 <div style="flex:1;text-align:center;unicode-bidi:plaintext">${line1}${data.footer ? `<br>${esc(data.footer)}` : ''}</div>
 <div style="white-space:nowrap" dir="ltr"><span class="pageNumber"></span>/<span class="totalPages"></span></div></div>`;
+}
+
+function renderSchedule(sc: any, lang: Lang): string {
+  const L = (k: string, p?: Record<string, unknown>) => t(lang, k, p);
+  const n = sc.instalments.length;
+  const rows = sc.instalments.map((i: any) => `<tr><td>${L('instalmentN', { n: i.n, t: n })}</td><td class="num"><bdi dir="ltr">${formatDate(i.due_date)}</bdi></td>
+    <td>${esc(tCat(lang, 'pm', i.method))}${i.cheque_no ? ` <bdi dir="ltr">${esc(i.cheque_no)}</bdi>` : ''}${i.bank ? ` — <bdi>${esc(i.bank)}</bdi>` : ''}</td><td class="num">${m(i.amount)}</td></tr>`).join('');
+  const rest = sc.instalments.reduce((a: number, i: any) => a + i.amount, 0);
+  return `<div class="sched"><b>${L('planTitle')}</b>
+  <table class="lines" style="margin-top:4px">
+    ${sc.deposit ? `<tr><td>${L('deposit')}</td><td></td><td>${esc(tCat(lang, 'pm', sc.deposit.method))}</td><td class="num">${m(sc.deposit.amount)}</td></tr>` : ''}
+    ${rows}
+    <tr><td colspan="3"><b>${L('remaining')}</b></td><td class="num"><b>${m(rest)}</b></td></tr>
+  </table></div>`;
+}
+
+/** Sale certificate for one sold motorcycle (given to the customer for the registration file). */
+export function renderSaleCertificate(d: any, lang: Lang, fontCss = ''): string {
+  const L = (k: string, p?: Record<string, unknown>) => t(lang, k, p);
+  const rtl = isRtl(lang);
+  const shop = d.shop || {}, c = d.customer || {}, b = d.bike || {};
+  const row = (label: string, value: unknown, ltr = false) => `<tr><th>${label}</th><td>${value === null || value === undefined || value === '' ? '—' : ltr ? `<bdi dir="ltr">${esc(value)}</bdi>` : v(value)}</td></tr>`;
+  const ids = [shop.ice && `ICE : ${esc(shop.ice)}`, shop.if_ && `IF : ${esc(shop.if_)}`, shop.rc && `RC : ${esc(shop.rc)}`, shop.tp && `TP : ${esc(shop.tp)}`]
+    .filter(Boolean).map((x) => `<bdi dir="ltr">${x}</bdi>`).join(' &nbsp; ');
+  return `<!DOCTYPE html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(L('cert_title'))}</title><style>
+${fontCss}
+@page { size: A4; margin: 12mm 15mm; }
+body { font-family: ${rtl ? "'IBM Plex Sans Arabic', 'IBM Plex Sans'" : "'IBM Plex Sans', 'IBM Plex Sans Arabic'"}, 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 10.5pt; color: #1b1f24; margin: 0; }
+bdi { unicode-bidi: isolate; }
+.head { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid #24357a; padding-bottom: 10px; }
+.head h1 { font-size: 15pt; margin: 0 0 4px; }
+.logo { max-height: 60px; max-width: 160px; }
+h2 { text-align: center; font-size: 17pt; letter-spacing: ${rtl ? 0 : '1px'}; margin: 18px 0 10px; color: #24357a; }
+h3 { font-size: 10.5pt; margin: 12px 0 4px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: start; padding: 4px 8px; border: 1px solid #d5d9df; vertical-align: top; }
+th { width: 38%; background: #f3f5f9; font-weight: 600; }
+.sign { display: flex; gap: 30px; margin-top: 16px; page-break-inside: avoid; }
+.sign div { flex: 1; border: 1px dashed #9aa1ad; height: 95px; padding: 8px; font-size: 9.5pt; color: #4a5468; }
+</style></head><body>
+<div class="head"><div>${shop.logo ? `<img class="logo" src="${shop.logo}"><br>` : ''}<h1>${v(shop.name)}</h1>
+<div>${v(shop.address)}${shop.city ? `, ${v(shop.city)}` : ''}</div>${shop.phone ? `<div>${L('doc_tel')} <bdi dir="ltr">${esc(shop.phone)}</bdi></div>` : ''}<div>${ids}</div></div></div>
+<h2>${L('cert_title')}</h2>
+<p>${esc(L('cert_intro', { shop: shop.name || '' }))}</p>
+<h3>${L('cert_buyer')}</h3>
+<table>${row(L('customerName'), c.name)}${row(L('cin'), c.cin, true)}${row(L('address'), c.address)}${row(L('phone'), c.phone, true)}${c.ice ? row('ICE', c.ice, true) : ''}</table>
+<h3>${L('cert_vehicle')}</h3>
+<table>${row(L('cert_kind'), L('cert_motorcycle'))}${row(L('brand'), b.brand)}${row(L('model'), b.model)}${row(L('year'), b.year, true)}
+${row(L('colour'), b.colour ? tCat(lang, 'col', b.colour) : '')}${row(L('cc'), b.cc, true)}${row(L('vin'), b.vin, true)}${b.plate ? row(L('plateNo'), b.plate, true) : ''}</table>
+<h3>${L('cert_sale')}</h3>
+<table>${row(L('date'), formatDate(d.sale_date), true)}${row(L('invoice'), d.invoice_number, true)}<tr><th>${L('totalTtc')}</th><td>${m(d.price_ttc)}</td></tr></table>
+<p style="margin-top:14px">${L('cert_madeAt', { city: `<bdi>${esc(shop.city || '……')}</bdi>`, date: `<bdi dir="ltr">${formatDate(d.sale_date)}</bdi>` })}</p>
+<div class="sign"><div>${L('cert_sellerSign')}</div><div>${L('cert_buyerSign')}</div></div>
+</body></html>`;
 }

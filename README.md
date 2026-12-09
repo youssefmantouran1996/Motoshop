@@ -65,6 +65,16 @@ src/renderer/   React interface (pages/)
 tests/          vitest
 ```
 
+## Changes in 1.4.0
+
+- Instalments: a sale "Credit / instalments" takes a deposit and a schedule (cheques, cash, transfers with due dates).
+  New "Instalments" page: to collect, overdue, next 7 days, unpaid (rejected cheques), collected. Dashboard shows the amounts.
+  The schedule is printed on the invoice. Cancelling a sale cancels what was still due.
+- Registration (carte grise): every motorcycle sold gets a status (to do → papers given → file submitted → registered),
+  a registration number and dates; printable sale certificate in Arabic, French or English.
+- Best sellers: ranking of models for any period, with share, colours, revenue, average price and profit; sales by colour;
+  best-selling parts.
+
 ## Changes in 1.3.0
 
 - Automatic updates: the app updates itself from GitHub Releases (see "Releasing an update").
