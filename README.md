@@ -8,7 +8,7 @@ Design: `docs/superpowers/specs/2026-12-09-moto-shop-design.md`.
 
 ## Install (shop PC)
 
-Run `MotoShopManager-Setup-1.2.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
+Run `Moto Shop Manager Setup 1.3.0.exe`. No admin rights needed (installs in `%LOCALAPPDATA%\Programs\MotoShopManager`).
 The installer isn't code-signed yet, so Windows SmartScreen shows "Windows protected your PC" →
 **More info → Run anyway**.
 
@@ -63,6 +63,11 @@ src/renderer/   React interface (pages/)
 .github/        release workflow (Windows build + GitHub Release)
 tests/          vitest
 ```
+
+## Changes in 1.3.0
+
+- Automatic updates: the app updates itself from GitHub Releases (see "Releasing an update").
+- Settings shows the installed version and a "Check for updates" button.
 
 ## Changes in 1.2.0
 
