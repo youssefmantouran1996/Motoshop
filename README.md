@@ -43,8 +43,9 @@ To publish a new version:
 npm run release          # 1.2.0 → 1.3.0 (npm run release:patch for 1.2.0 → 1.2.1)
 ```
 
-This bumps the version, commits, tags `v1.3.0` and pushes. GitHub Actions (`.github/workflows/release.yml`) then builds the
-installer on Windows, runs the tests and publishes the release. The shop PC picks it up on its own.
+This bumps the version, commits and pushes to `main`. Whenever the version in `package.json` changes on `main`, GitHub
+Actions (`.github/workflows/release.yml`) builds the installer on Windows, runs the tests and publishes release `v<version>`.
+The shop PC picks it up on its own. A run can also be started by hand from the Actions tab.
 
 Build the installer locally on Windows: `npm run dist:win` → `release/Moto Shop Manager Setup <version>.exe`.
 

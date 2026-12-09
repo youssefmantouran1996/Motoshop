@@ -2,7 +2,7 @@
   "name": "moto-shop-manager",
   "productName": "Moto Shop Manager",
   "version": "1.3.0",
-  "description": "Gestion de magasin de motos — stock, ventes, factures, charges, statistiques",
+  "description": "Gestion de magasin de motos \u2014 stock, ventes, factures, charges, statistiques",
   "author": "Youssef",
   "private": true,
   "main": "dist-electron/main.js",
@@ -15,8 +15,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "release": "npm version minor -m \"Release v%s\" && git push --follow-tags",
-    "release:patch": "npm version patch -m \"Release v%s\" && git push --follow-tags"
+    "release": "node scripts/release.mjs minor",
+    "release:patch": "node scripts/release.mjs patch"
   },
   "build": {
     "appId": "com.youssef.motoshop",
