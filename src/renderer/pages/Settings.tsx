@@ -108,6 +108,7 @@ export function SettingsPage() {
                 : <button className="btn" disabled={update.status === 'checking' || update.status === 'downloading' || update.status === 'disabled'}
                     onClick={async () => setUpdate(await call('checkUpdates'))}>{t('checkUpdates')}</button>}
             </div>
+            {update.status === 'error' && update.error && <p className="small muted" dir="ltr" style={{ margin: '6px 0 0', wordBreak: 'break-word' }}>{update.error.split('\n')[0].slice(0, 220)}</p>}
             <p className="small muted" style={{ marginBottom: 0 }}>{t('upd_auto')}</p>
           </div>
         </section>

@@ -1,6 +1,10 @@
 # Builds the Windows installer and publishes it as a GitHub Release whenever the version in package.json
 # changes on main (and can be started by hand from the Actions tab). Installed apps read this release feed
 # and update themselves.
+#
+# Safe publishing: the release is created as a DRAFT, every file is uploaded (with retries) and checked,
+# and only then is it published. Installed apps never see a half-uploaded release.
+# A published release that is missing its update files is deleted and rebuilt automatically.
 name: Release Windows app
 
 on:
@@ -19,23 +23,27 @@ concurrency:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Is this version already released?
+      - name: Is this version already released (complete)?
         id: check
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v=$(node -p "require('./package.json').version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "v$v is already released, nothing to do."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+          if assets=$(gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets,isDraft -q '[.isDraft, (.assets|map(.name)|join(","))]|@tsv' 2>/dev/null); then
+            draft=$(echo "$assets" | cut -f1); names=$(echo "$assets" | cut -f2)
+            if [ "$draft" = "false" ] && [[ "$names" == *"latest.yml"* ]] && [[ "$names" == *"MotoShopManager-Setup-$v.exe"* ]]; then
+              echo "v$v is already released with all its files, nothing to do."
+              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "v$v exists but is incomplete or a draft ($names): deleting it to rebuild."
+            gh release delete "v$v" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
           fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         if: steps.check.outputs.skip == 'false'
@@ -52,8 +60,30 @@ jobs:
       - if: steps.check.outputs.skip == 'false'
         run: npm run build
 
-      - name: Build installer and publish release v${{ steps.check.outputs.version }}
+      - name: Build installer
         if: steps.check.outputs.skip == 'false'
-        run: npx electron-builder --win nsis --x64 --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload as draft, verify, then publish v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        run: |
+          set -e
+          v="${{ steps.check.outputs.version }}"
+          files=("release/MotoShopManager-Setup-$v.exe" "release/MotoShopManager-Setup-$v.exe.blockmap" "release/latest.yml")
+          for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing build output: $f"; ls -la release; exit 1; }; done
+          gh release create "v$v" --repo "$GITHUB_REPOSITORY" --draft --title "$v" --target "$GITHUB_SHA" \
+            --notes "Moto Shop Manager $v — installed apps update automatically."
+          for f in "${files[@]}"; do
+            ok=0
+            for i in 1 2 3 4 5; do
+              if gh release upload "v$v" "$f" --repo "$GITHUB_REPOSITORY" --clobber; then ok=1; break; fi
+              echo "upload of $f failed (try $i), retrying in 20 s"; sleep 20
+            done
+            [ $ok = 1 ] || { echo "could not upload $f"; exit 1; }
+          done
+          names=$(gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets|map(.name)|join(",")')
+          echo "uploaded: $names"
+          for f in "${files[@]}"; do [[ ",$names," == *",$(basename "$f"),"* ]] || { echo "not on the release: $f"; exit 1; }; done
+          gh release edit "v$v" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "v$v published."
