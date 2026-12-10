@@ -171,7 +171,7 @@ async function installUpdate() {
   if (updateState.status !== 'ready') return false;
   if (store && !store.isEmpty()) { try { await doBackup(); } catch (e) { console.error('backup before update', e); } }
   quitting = true; // backup already done
-  setImmediate(() => autoUpdater.quitAndInstall(false, true));
+  setImmediate(() => autoUpdater.quitAndInstall(true, true)); // silent install (no setup window), then reopen the app
   return true;
 }
 

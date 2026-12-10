@@ -65,6 +65,10 @@ src/renderer/   React interface (pages/)
 tests/          vitest
 ```
 
+## Changes in 1.4.1
+
+- "Restart and install" now installs the update silently (no setup window) and reopens the app.
+
 ## Changes in 1.4.0
 
 - Instalments: a sale "Credit / instalments" takes a deposit and a schedule (cheques, cash, transfers with due dates).
