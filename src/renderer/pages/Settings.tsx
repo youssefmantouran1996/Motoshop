@@ -68,18 +68,6 @@ export function SettingsPage() {
             </div>
           </section>
           <section className="panel">
-            <h2>{t('taxSettings')}</h2>
-            <div className="panel-b grid2">
-              <label className="check span2"><input type="checkbox" checked={s.vatEnabled} onChange={(e) => setS({ ...s, vatEnabled: e.target.checked })} />{t('vatEnabled')}</label>
-              <Field label={t('defaultVatRate')}>
-                <select className="in" value={s.defaultVatRate} onChange={(e) => setS({ ...s, defaultVatRate: Number(e.target.value) })} disabled={!s.vatEnabled}>
-                  {VAT_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
-                </select>
-              </Field>
-              <span />
-            </div>
-          </section>
-          <section className="panel">
             <h2>{t('invoiceSettings')}</h2>
             <div className="panel-b grid2">
               <Field label={t('invoiceLanguage')} className="span2">

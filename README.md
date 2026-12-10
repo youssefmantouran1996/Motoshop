@@ -65,6 +65,11 @@ src/renderer/   React interface (pages/)
 tests/          vitest
 ```
 
+## Changes in 1.5.0
+
+- TVA removed from the app: prices, costs, charges and profit are plain amounts as entered (TVA is calculated outside the
+  app). No TVA rates, no TTC/HT, no TVA lines on invoices or in the Excel summary. Invoices issued before keep their TVA.
+
 ## Changes in 1.4.1
 
 - "Restart and install" now installs the update silently (no setup window) and reopens the app.
@@ -103,6 +108,4 @@ tests/          vitest
 
 - Validated sales/invoices are never edited or deleted. Cancel → credit note (`AV2026-0001`), stock goes back.
 - Invoice numbers: `F<year>-0001`, sequential, no gaps.
-- Margin scheme (CGI art. 125 bis): TVA = margin × 20/120; invoice shows no TVA for that line, plus a mention
-  (editable in Settings). **Have the shop's accountant confirm the formula and the mention.**
 - Restore from Excel only works into an empty installation (new PC).

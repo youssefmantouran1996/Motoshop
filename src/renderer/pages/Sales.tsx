@@ -28,7 +28,7 @@ export function Sales() {
           <table className="t">
             <thead><tr>
               <th>{t('datetime')}</th><th>{t('invoice')}</th><th>{t('customer')}</th><th>{t('saleItems')}</th>
-              <th className="num">{t('totalTtc')}</th><th className="num">{t('saleHt')}</th><th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th><th>{t('status')}</th>
+              <th className="num">{t('totalTtc')}</th><th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th><th>{t('status')}</th>
             </tr></thead>
             <tbody>
               {rows?.map((s) => (
@@ -38,7 +38,6 @@ export function Sales() {
                   <td>{s.customer_name}</td>
                   <td className="small" style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.summary}>{s.summary}</td>
                   <td className="num"><Money c={s.total_ttc} /></td>
-                  <td className="num"><Money c={s.total_ht} /></td>
                   <td className="num"><Money c={s.cost_ht} /></td>
                   <td className="num">{s.status === 'validated' ? <Money c={s.profit_ht} signed /> : '—'}</td>
                   <td><span className={`pill ${s.status}`}>{t(`st_${s.status}`)}</span>{s.credit_number && <span className="small muted"> {s.credit_number}</span>}
@@ -50,7 +49,6 @@ export function Sales() {
               <tfoot><tr>
                 <td colSpan={4}>{t('total')} ({valid.length})</td>
                 <td className="num"><Money c={valid.reduce((a, s) => a + s.total_ttc, 0)} /></td>
-                <td className="num"><Money c={valid.reduce((a, s) => a + s.total_ht, 0)} /></td>
                 <td className="num"><Money c={valid.reduce((a, s) => a + s.cost_ht, 0)} /></td>
                 <td className="num"><Money c={valid.reduce((a, s) => a + s.profit_ht, 0)} signed /></td><td></td>
               </tr></tfoot>
@@ -58,7 +56,7 @@ export function Sales() {
           </table>
         )}
       </div>
-      {settings.vatEnabled && <p className="small muted" style={{ margin: '10px 4px 0' }}>{t('priceHelp')}</p>}
+      <p className="small muted" style={{ margin: '10px 4px 0' }}>{t('priceHelp')}</p>
       {open !== null && <SaleDetail id={open} onClose={() => { setOpen(null); reload(); }} />}
     </>
   );
@@ -86,17 +84,17 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
       <table className="t">
         <thead><tr><th>{t('item')}</th><th className="num">{t('quantity')}</th><th className="num">{t('unitPriceTtc')}</th>
           {hasDiscount && <th className="num">{t('discountTtc')}</th>}<th className="num">{t('lineTotal')}</th>
-          <th className="num">{t('saleHt')}</th><th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th></tr></thead>
+          <th className="num">{t('purchaseCostHt')}</th><th className="num">{t('profitHt')}</th></tr></thead>
         <tbody>{s.lines.map((l: any) => (
           <tr key={l.id}>
             <td>{l.description}</td>
             <td className="num">{l.qty}</td><td className="num"><Money c={l.unit_ttc} /></td>
             {hasDiscount && <td className="num">{l.discount_ttc ? <Money c={l.discount_ttc} /> : '—'}</td>}
-            <td className="num"><Money c={l.total_ttc} /></td><td className="num"><Money c={l.total_ht} /></td><td className="num"><Money c={l.cost_ht} /></td>
+            <td className="num"><Money c={l.total_ttc} /></td><td className="num"><Money c={l.cost_ht} /></td>
             <td className="num"><Money c={l.profit_ht} signed /></td>
           </tr>
         ))}</tbody>
-        <tfoot><tr><td colSpan={hasDiscount ? 4 : 3}>{t('total')}</td><td className="num"><Money c={s.total_ttc} /></td><td className="num"><Money c={s.total_ht} /></td>
+        <tfoot><tr><td colSpan={hasDiscount ? 4 : 3}>{t('total')}</td><td className="num"><Money c={s.total_ttc} /></td>
           <td className="num"><Money c={s.cost_ht} /></td><td className="num"><Money c={s.profit_ht} signed /></td></tr></tfoot>
       </table>
       {s.payments?.length > 0 && (

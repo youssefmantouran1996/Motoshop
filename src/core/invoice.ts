@@ -69,7 +69,7 @@ table.lines { width: 100%; border-collapse: collapse; }
 table.lines th { background: #f1f4f8; font-size: 9pt; text-align: start; padding: 6px; border-bottom: 1px solid #c9ced6; }
 table.lines td { padding: 6px; border-bottom: 1px solid #eceff3; vertical-align: top; }
 .num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-th.num { text-align: end; }
+table.lines th.num { text-align: end; }
 .sub { font-size: 8.5pt; color: #5b6270; margin-top: 2px; }
 .totals { display: flex; justify-content: flex-end; margin-top: 12px; }
 .totals table { min-width: 300px; border-collapse: collapse; }
@@ -123,7 +123,6 @@ bdi { unicode-bidi: isolate; }
 <div class="words">${credit ? L('doc_wordsCredit') : L('doc_words')}<b>${esc(amountInWords(data.totals.ttc, lang))}</b></div>
 ${data.schedule && !credit ? renderSchedule(data.schedule, lang) : ''}
 ${hasMargin ? `<div class="note">* ${esc((data.marginMention || {})[lang] || '')}</div>` : ''}
-${!vatOn ? `<div class="note">${L('doc_notVat')}</div>` : ''}
 ${data.paymentTerms ? `<div class="note">${v(data.paymentTerms)}</div>` : ''}
 </body></html>`;
 }

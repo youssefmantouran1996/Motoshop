@@ -130,8 +130,8 @@ describe('store', () => {
     expect(d.periods.morning.bikes).toBe(1);
     expect(d.periods.today.bikes).toBe(1);
     expect(d.periods.year.bikes).toBe(1);
-    // bike profit: 3 000 000 HT − 2 500 000 − 50 000 = 450 000 ; parts: 3 × (50 000 − 30 000) = 60 000
-    expect(d.periods.today.profit_ht).toBe(450_000 + 60_000);
+    // no TVA in the app: bike 3 600 000 − 3 000 000 − 60 000 = 540 000 ; parts: 3 × (60 000 − 30 000) = 90 000
+    expect(d.periods.today.profit_ht).toBe(540_000 + 90_000);
     expect(d.periods.today.revenue_ttc).toBe(3_600_000 + 180_000);
   });
 
@@ -188,7 +188,7 @@ describe('store', () => {
     s.saveCharge({ date: '2026-11-05', category: 'rent', label: 'Loyer', amount_ttc: 500_000, vat_rate: 0 });
     const d = s.dashboard(now);
     expect(d.periods.month.charges_ht).toBe(500_000);
-    expect(d.periods.month.net_ht).toBe(500_000 - 500_000);
+    expect(d.periods.month.net_ht).toBe(600_000 - 500_000);
     expect(d.periods.year.charges_ht).toBe(1_000_000);
     expect(d.months[11].bikes).toBe(1);
   });
@@ -221,11 +221,11 @@ describe('stock by quantity and colour', () => {
     const groups = s.stockGroups();
     expect(groups.map((g) => [g.colour, g.in_stock])).toEqual([['black', 100], ['grey', 30]]);
     expect(groups[0].sale_ttc).toBe(1_500_000);
-    // purchase 12 000 TTC → 10 000 HT each
-    expect(groups[0].cost_avg_ht).toBe(1_000_000);
-    // transport for the whole arrival: 15 600 TTC (13 000 HT) → 100 HT per bike
+    // no TVA in the app: cost = purchase price as entered
+    expect(groups[0].cost_avg_ht).toBe(1_200_000);
+    // transport for the whole arrival: 15 600 over 130 bikes → 120 per bike
     s.saveLotCost({ lot_id: lot, date: '2026-12-02', category: 'transport', label: 'Camion', amount_ttc: 1_560_000, vat_rate: 20 });
-    expect(s.stockGroups()[0].cost_avg_ht).toBe(1_000_000 + 10_000);
+    expect(s.stockGroups()[0].cost_avg_ht).toBe(1_200_000 + 12_000);
 
     const black = s.stockGroups()[0];
     const first = black.available[0].id;
@@ -234,8 +234,10 @@ describe('stock by quantity and colour', () => {
     expect(inv.lines[0].vin).toBe('LC50ABC123');
     expect(inv.lines[0].colour).toBe('black');
     expect(inv.lines[0].description).toBe('Honda C50 2026');
-    // profit HT = 12 500 − 10 000 − 100 = 2 400
-    expect(inv.lines[0].profit_ht).toBe(240_000);
+    // profit = 15 000 − 12 000 − 120 = 2 880 ; no TVA on the invoice
+    expect(inv.lines[0].profit_ht).toBe(288_000);
+    expect(inv.lines[0].total_vat).toBe(0);
+    expect(inv.vatEnabled).toBe(false);
     const after = s.stockGroups().find((g) => g.colour === 'black')!;
     expect(after.in_stock).toBe(99);
     expect(after.sold).toBe(1);

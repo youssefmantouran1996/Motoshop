@@ -57,7 +57,6 @@ export async function exportWorkbook(store: Store, lang: Lang): Promise<Buffer> 
     { header: t(lang, 'xl_month'), key: 'month', width: 10 },
     { header: t(lang, 'bikesSold'), key: 'bikes', width: 16 },
     { header: t(lang, 'revenueTtc'), key: 'rev', width: 20, style: { numFmt: '#,##0.00' } },
-    { header: t(lang, 'xl_tvaCollected'), key: 'vat', width: 16, style: { numFmt: '#,##0.00' } },
     { header: t(lang, 'grossProfitHt'), key: 'profit', width: 20, style: { numFmt: '#,##0.00' } },
     { header: t(lang, 'chargesHt'), key: 'charges', width: 16, style: { numFmt: '#,##0.00' } },
     { header: t(lang, 'netProfitHt'), key: 'net', width: 18, style: { numFmt: '#,##0.00' } },

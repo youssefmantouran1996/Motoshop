@@ -71,7 +71,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   language: '',
   invoiceLanguage: 'fr',
-  vatEnabled: true,
+  vatEnabled: false,
   defaultVatRate: 20,
   shop: { name: '', address: '', city: '', phone: '', email: '', ice: '', if_: '', rc: '', tp: '', cnss: '', logo: '' },
   invoiceFooter: '',
@@ -210,6 +210,7 @@ export class Store {
     const s = this.getRaw('app') || {};
     return {
       ...DEFAULT_SETTINGS, ...s,
+      vatEnabled: false, // TVA is not handled by the app (calculated manually outside it)
       shop: { ...DEFAULT_SETTINGS.shop, ...(s.shop || {}) },
       marginMention: { ...DEFAULT_SETTINGS.marginMention, ...(s.marginMention || {}) },
     };
